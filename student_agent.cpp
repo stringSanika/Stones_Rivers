@@ -30,13 +30,13 @@ public:
     Move choose(const Board& board, int rows, int cols, const std::vector<int>& score_cols,
                 float current_player_time, float opponent_time) {
         
-        // 1. Calculate dynamic cutoff depth
-        int time_component = static_cast<int>(0.5 * current_player_time);
-        int move_component = static_cast<int>(0.5 * std::max(0, 500 - move_count));
+        // Calculate cutoff depth
+        int time_component = (int)(0.9 * (1-current_player_time)); //considering 1min game time per player
+        int move_component = (int)(0.1 * std::max(0, 500 - move_count));
         int depth = std::max(1, (time_component + move_component) / 60); // Heuristic scaling factor
-        if (current_player_time < 0.5) depth = 1; // Blitz mode if time is low
+        if (current_player_time < 0.2) depth = 1;
 
-        // 2. Start the Alpha-Beta search
+        // Alpha-Beta search
         Move best_move;
         double best_score = std::numeric_limits<double>::lowest();
         
