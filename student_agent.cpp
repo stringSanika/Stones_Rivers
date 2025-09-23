@@ -404,6 +404,7 @@ private:
                         temp_board[sy][sx]["orientation"] = orientation;
                         
                         auto flow = river_flow(temp_board, sx, sy, sx, sy, player, score_cols);
+                        safe = !flow.empty();
                         for (auto &dest : flow) {
                                 if (is_opponent_score_cell(dest.first, dest.second, player, score_cols, rows)) {
                                     safe = false;
