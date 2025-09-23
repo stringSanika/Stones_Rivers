@@ -31,11 +31,49 @@ public:
 
     Move choose(const Board& board, int rows, int cols, const std::vector<int>& score_cols,
                 float current_player_time, float opponent_time) {
+
+        // if 1-step move to be in score area, preferentially choose that ('push' moves not considered yet)
+        //flips: check for the score area (4 points) if river owned by us is present
+
+        if(side == "circle"){
+            int row = top_score_row();
+            for(int c: score_cols){
+                const auto &p = board[c][row];
+                if(!p.empty()){
+                    if(p.at("owner")==side && p.at("side")=="river"){
+                        Move m;
+                        m.action = "flip";
+                        m.from_pos = {row,c};
+                        m.to_pos = {row, c};
+                        m.orientation = "NULL";
+                        return m;
+                    }
+                }
+            }
+        }
+        
+        else{
+            int row = bottom_score_row(rows);
+            for(int c: score_cols){
+                const auto &p = board[c][row];
+                if(!p.empty()){
+                    if(p.at("owner")==side && p.at("side")=="river"){
+                        Move m;
+                        m.action = "flip";
+                        m.from_pos = {row,c};
+                        m.to_pos = {row, c};
+                        m.orientation = "NULL";
+                        return m;
+                    }
+                }
+            }
+        }
+        //moves: check for the 8 surrounding points 
         
         // Calculate cutoff depth
         int time_component = (int)(0.9 * (1-current_player_time)); //considering 1min game time per player
         int move_component = (int)(0.1 * std::max(0, 500 - move_count));
-        int depth = std::max(1, (time_component + move_component) / 60); // Heuristic scaling factor
+        int depth = std::max(1, (time_component + move_component) / 60); 
         if (current_player_time < 0.2) depth = 1;
 
         // Alpha-Beta search
@@ -57,7 +95,7 @@ public:
         move_count++;
         
         if (best_move.action.empty() && !legal_moves.empty()){
-            return legal_moves[0]; // Fallback to a random move if search fails
+            return legal_moves[0]; // random move if search fails
         }
 
         return best_move;
@@ -72,11 +110,29 @@ private:
        return x >= 0 && x < cols && y >= 0 && y < rows;
     }
 
+    int top_score_row(){
+        // """Get the row index for Circle's scoring area."""
+        return 2;
+    }
+
+    int bottom_score_row(int rows){
+        // """Get the row index for Square's scoring area."""
+        return rows - 3;
+    }
+
     bool is_opponent_score_cell(int x, int y, const std::string &player,const std::vector<int> &score_cols, int rows) {
         if (player== "circle") {
-                return (y ==rows- 3) && (std::find(score_cols.begin(), score_cols.end(), x) != score_cols.end());
+                return (y==rows-3) && (std::find(score_cols.begin(), score_cols.end(), x) != score_cols.end());
         } else {
                 return (y== 2) && (std::find(score_cols.begin(),score_cols.end(),x) != score_cols.end());
+        }
+    }
+
+    bool is_own_score_cell(int x, int y, const std::string &player,const std::vector<int> &score_cols, int rows) {
+        if (player== "circle") {
+                return (y==2) && (std::find(score_cols.begin(), score_cols.end(), x) != score_cols.end());
+        } else {
+                return (y==rows-3) && (std::find(score_cols.begin(),score_cols.end(),x) != score_cols.end());
         }
     }
 
@@ -144,12 +200,15 @@ private:
         const double W_DISTANCE = 2.0;
         const double W_BLOCKING = 1.0;
         const double W_RIVERS = 1.0;
+        const double W_INPLACE = 1.0;
 
         // two factors included as distance to our score area and blockage due to our pieces
+        // number of river pieces as river makes longer moves
         // add more factors here....
         double total_distance = 0;
         double blocking_score = 0;
         int rivers = 0;
+        int places = 0;
 
         for (int y = 0; y < rows; ++y) {
             for (int x = 0; x < cols; ++x) {
@@ -177,6 +236,8 @@ private:
                             }
                         }
                     }
+
+                    if(is_own_score_cell(x, y, side, score_cols, rows)) places+=1;
                 }
             }
         }
@@ -184,6 +245,7 @@ private:
         // Final evaluation score 
         score += W_BLOCKING * blocking_score;
         score += W_RIVERS * rivers;
+        score += W_INPLACE * places;
         score -= W_DISTANCE * total_distance; 
 
         return score;
@@ -503,7 +565,7 @@ private:
             else if(board[fy][fx].at("side")=="stone"){
                 board[fy][fx].at("side") = "river";
 
-                if(move.orientation!="horizontal" || move.orientation!="vertical"){
+                if(move.orientation!="horizontal" && move.orientation!="vertical"){
                     board[fy][fx].at("side") = "stone";
                     return board;
                 }
