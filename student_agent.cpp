@@ -256,125 +256,63 @@ private:
         const Board &board,
         int rx, int ry, int sx, int sy, const std::string &player,
         const std::vector<int> &score_cols, bool river_push = false) {
-        
+
         std::vector<std::pair<int, int>> destinations;
         std::set<std::pair<int, int>> visited;
-        std::vector<std::pair<int, int>> queue = {{rx,ry}};
-        
-        if (board.empty() || board[0].empty()) return {}; //check empty board
+        std::vector<std::pair<int, int>> queue = {{rx, ry}};
+
+        if (board.empty() || board[0].empty()) return {};
         int rows = board.size();
         int cols = board[0].size();
-        
-        while (!queue.empty()) {
-                auto [x, y] = queue.back();
-                queue.pop_back();
-                
-                if (visited.find({x, y}) != visited.end() || !in_bounds(x, y, rows, cols)) continue;
-                visited.insert({x, y});
-                
-                const auto &cell = board[y][x];
 
-                if (river_push && x ==rx && y ==ry) {
-                        //using pushing piece's properties 
-                        const auto &pushing_piece = board[sy][sx];
-                        if (pushing_piece.empty() || pushing_piece.at("side") != "river") {
-                                continue;
-                        }
-                        // if this cell is empty or can be moved to
-                        if (cell.empty()) {
-                                if (!is_opponent_score_cell(x, y, player, score_cols, rows)) {
-                                    destinations.push_back({x,y});
-                                }
-                                continue;
-                        }
-                        
-                        // river flow directions from the pushing piece
-                        std::vector<std::pair<int, int>> dirs;
-                        if (pushing_piece.at("orientation") == "horizontal") {
-                                dirs = {{1,0}, {-1,0}};
-                        } else {
-                                dirs = {{0, 1}, {0, -1}};
-                        }
-                        
-                        for (auto [dx,dy] : dirs) {
-                                int nx = x +dx, ny = y +dy;
-                                while (in_bounds(nx, ny, rows, cols)) {
-                                    if (is_opponent_score_cell(nx, ny, player, score_cols, rows)) {
-                                            break;
-                                    }
-                                    const auto &next_cell = board[ny][nx];
-                                    if (next_cell.empty()) {
-                                            destinations.push_back({nx, ny});
-                                            nx += dx;
-                                            ny += dy;
-                                            continue;
-                                    }
-                                    if (nx == sx && ny == sy) {
-                                            nx += dx;
-                                            ny += dy;
-                                            continue;
-                                    }
-                                    if (next_cell.at("side") == "river") {
-                                            queue.push_back({nx, ny});
-                                            break;
-                                    }
-                                    break;
-                                }
-                        }
-                        continue;
+        while (!queue.empty()) {
+            auto [x, y] = queue.back();
+            queue.pop_back();
+
+            if (!in_bounds(x, y, rows, cols)) continue;
+            if (visited.find({x, y}) != visited.end()) continue; // visited check moved earlier
+            visited.insert({x, y});
+
+            const auto &cell = board[y][x];
+
+            std::vector<std::pair<int,int>> dirs;
+            if (river_push && x == rx && y == ry) {
+                const auto &pushing_piece = board[sy][sx];
+                if (pushing_piece.empty() || pushing_piece.at("side") != "river") continue;
+
+                dirs = (pushing_piece.at("orientation")=="horizontal") ? std::vector<std::pair<int,int>>{{1,0},{-1,0}}
+                                                                        : std::vector<std::pair<int,int>>{{0,1},{0,-1}};
+            } else {
+                if (cell.empty() || cell.at("side") != "river") {
+                    if (!is_opponent_score_cell(x, y, player, score_cols, rows)) destinations.push_back({x,y});
+                    continue;
                 }
-                
-                // regular river flow
-                if (cell.empty()) {
-                        if (!is_opponent_score_cell(x, y, player, score_cols, rows)) {
-                                destinations.push_back({x, y});
-                        }
-                        continue;
+                dirs = (cell.at("orientation")=="horizontal") ? std::vector<std::pair<int,int>>{{1,0},{-1,0}}
+                                                               : std::vector<std::pair<int,int>>{{0,1},{0,-1}};
+            }
+
+            for (auto [dx,dy] : dirs) {
+                int nx = x + dx;
+                int ny = y + dy;
+
+                while (in_bounds(nx, ny, rows, cols)) {
+                    if (is_opponent_score_cell(nx, ny, player, score_cols, rows)) break;
+
+                    const auto &next_cell = board[ny][nx];
+
+                    if (next_cell.empty()) destinations.push_back({nx, ny});
+                    else if (next_cell.at("side")=="river") { queue.push_back({nx, ny}); break; }
+                    else if (next_cell.at("side")=="stone") { destinations.push_back({nx, ny}); break; }
+                    else break;
+
+                    nx += dx;
+                    ny += dy;
                 }
-                if (cell.at("side") != "river") {
-                        continue;
-                }
-                
-                // river flow directions
-                std::vector<std::pair<int, int>> dirs;
-                if (cell.at("orientation") == "horizontal") {
-                        dirs = {{1, 0}, {-1, 0}};
-                } else {
-                        dirs = {{0, 1}, {0, -1}};
-                }
-                
-                for (auto [dx, dy] : dirs) {
-                        int nx = x + dx, ny = y + dy;
-                        while (in_bounds(nx, ny, rows, cols)) {
-                                if (is_opponent_score_cell(nx, ny, player, score_cols, rows)) {
-                                    break;
-                                }
-                                const auto &next_cell = board[ny][nx];
-                                if (next_cell.empty()) {
-                                    destinations.push_back({nx, ny});
-                                    nx += dx;
-                                    ny += dy;
-                                    continue;
-                                }
-                                
-                                if (nx == sx && ny == sy) {
-                                    nx += dx;
-                                    ny += dy;
-                                    continue;
-                                }
-                                
-                                if (next_cell.at("side") == "river") {
-                                    queue.push_back({nx, ny});
-                                    break;
-                                }
-                                break;
-                        }
-                }
+            }
         }
-        
-        // remove duplicates
-        std::set<std::pair<int, int>> unique_dests(destinations.begin(), destinations.end());
-        return std::vector<std::pair<int, int>>(unique_dests.begin(), unique_dests.end());
+
+        std::set<std::pair<int,int>> unique_dests(destinations.begin(), destinations.end());
+        return std::vector<std::pair<int,int>>(unique_dests.begin(), unique_dests.end());
     }
 
 
