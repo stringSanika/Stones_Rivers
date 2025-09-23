@@ -3,10 +3,12 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 #include <random>
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility> 
 
 namespace py = pybind11;
 
@@ -191,6 +193,7 @@ private:
         std::set<std::pair<int, int>> visited;
         std::vector<std::pair<int, int>> queue = {{rx,ry}};
         
+        if (board.empty() || board[0].empty()) return {}; //check empty board
         int rows = board.size();
         int cols = board[0].size();
         
@@ -352,6 +355,8 @@ private:
                 }
                 // case 3: Pushes
                 else {
+                    if (target.find("side") == target.end() || target.at("side") != "stone") continue; // ensure the target being pushed is a stone 
+
                         if (piece_side == "stone") {
                                 // stone pushing stone
                                 int px = tx + dx, py = ty + dy;
@@ -453,6 +458,7 @@ private:
         const std::string &player, const std::vector<int> &score_cols) {
         
         std::vector<Move> all_moves;
+        if (board.empty() || board[0].empty()) return {}; //check empty board
         int rows = board.size();
         int cols = board[0].size();
         
@@ -471,55 +477,15 @@ private:
     Board apply_move(Board board, const Move& move) {
         // the move action
         if (move.action == "move") {
-            // fr = move.get("from")
-            // to = move.get("to")
-            // if not fr or not to:
-            //     return False, "bad move format"
-            
-            // fx, fy = int(fr[0]), int(fr[1])
-            // tx, ty = int(to[0]), int(to[1])
-            
-            // if not in_bounds(fx, fy, rows, cols) or not in_bounds(tx, ty, rows, cols):
-            //     return False, "out of bounds"
-            
-            // if is_opponent_score_cell(tx, ty, player, rows, cols, score_cols):
-            //     return False, "cannot move into opponent score cell"
-            
-            // piece = board[fy][fx]
-            // if piece is None or piece.owner != player:
-            //     return False, "invalid piece"
-            
-            // if board[ty][tx] is None:
-            //     # Simple move
-            //     board[ty][tx] = piece
-            //     board[fy][fx] = None
-            //     return True, "moved"
-            
-            // # Move with push
-            // pushed_to = move.get("pushed_to")
-            // if not pushed_to:
-            //     return False, "destination occupied; pushed_to required"
-            
-            // ptx, pty = int(pushed_to[0]), int(pushed_to[1])
-            // dx, dy = tx - fx, ty - fy
-            
-            // if (ptx, pty) != (tx + dx, ty + dy):
-            //     return False, "invalid pushed_to"
-            
-            // if not in_bounds(ptx, pty, rows, cols):
-            //     return False, "pushed_to out of bounds"
-            
-            // if is_opponent_score_cell(ptx, pty, player, rows, cols, score_cols):
-            //     return False, "cannot push into opponent score"
-            
-            // if board[pty][ptx] is not None:
-            //     return False, "pushed_to not empty"
-            
-            // board[pty][ptx] = board[ty][tx]
-            // board[ty][tx] = piece
-            // board[fy][fx] = None
-            // return True, "moved with push"
-        }
+            int fx = move.from_pos[0];
+            int fy = move.from_pos[1];
+            int tx = move.to_pos[0];
+            int ty = move.to_pos[1];
+
+            // simple move
+            board[ty][tx] = board[fy][fx];
+            board[fy][fx].clear();  // make previous cell empty
+            }
 
         // the flip action
         else if(move.action == "flip") {
@@ -593,41 +559,19 @@ private:
 
         // the push action
         else if(move.action == "push") {
-            // fr = move.get("from")
-            // to = move.get("to")
-            // pushed_to = move.get("pushed_to")
-            
-            // if not fr or not to or not pushed_to:
-            //     return False, "bad push format"
-            
-            // fx, fy = int(fr[0]), int(fr[1])
-            // tx, ty = int(to[0]), int(to[1])
-            // px, py = int(pushed_to[0]), int(pushed_to[1])
-            
-            // if (is_opponent_score_cell(tx, ty, player, rows, cols, score_cols) or
-            //     is_opponent_score_cell(px, py, player, rows, cols, score_cols)):
-            //     return False, "push would move into opponent score cell"
-            
-            // if not (in_bounds(fx, fy, rows, cols) and 
-            //         in_bounds(tx, ty, rows, cols) and 
-            //         in_bounds(px, py, rows, cols)):
-            //     return False, "out of bounds"
-            
-            // piece = board[fy][fx]
-            // if piece is None or piece.owner != player:
-            //     return False, "invalid piece"
-            
-            // if board[ty][tx] is None:
-            //     return False, "'to' must be occupied"
-            
-            // if board[py][px] is not None:
-            //     return False, "pushed_to not empty"
-            
-            // board[py][px] = board[ty][tx]
-            // board[ty][tx] = board[fy][fx]
-            // board[fy][fx] = None
-            // return True, "pushed"
-        }
+            int fx = move.from_pos[0];
+            int fy = move.from_pos[1];
+            int tx = move.to_pos[0];
+            int ty = move.to_pos[1];
+            int px = move.pushed_to[0];
+            int py = move.pushed_to[1];
+
+            board[ty][tx] = board[fy][fx]; // move the pushing piece to target cell
+            board[fy][fx].clear();  
+
+            board[py][px] = board[ty][tx]; //move pushed piece to new location
+            board[ty][tx].clear();
+            }
 
         return board;
     }
