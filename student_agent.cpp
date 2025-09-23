@@ -119,6 +119,7 @@ private:
                 }
             }
             return max_eval;
+
         } else { // Minimizing player
             double min_eval = std::numeric_limits<double>::max();
             auto legal_moves = generate_all_valid_moves(board, opponent_side, score_cols);
@@ -142,11 +143,13 @@ private:
         //weights
         const double W_DISTANCE = 2.0;
         const double W_BLOCKING = 1.0;
+        const double W_RIVERS = 1.0;
 
         // two factors included as distance to our score area and blockage due to our pieces
         // add more factors here....
         double total_distance = 0;
         double blocking_score = 0;
+        int rivers = 0;
 
         for (int y = 0; y < rows; ++y) {
             for (int x = 0; x < cols; ++x) {
@@ -162,7 +165,9 @@ private:
                         }
                         total_distance += min_dist;
                     }
-                } else { // Opponent piece
+                    else if(cell.at("side")=="river")
+                        rivers+=1;
+                        
                     // Check if our pieces are surrounding opponent's score area
                     for (int dx = -1; dx <= 1; ++dx) {
                         for (int dy = -1; dy <= 1; ++dy) {
@@ -178,6 +183,7 @@ private:
         
         // Final evaluation score 
         score += W_BLOCKING * blocking_score;
+        score += W_RIVERS * rivers;
         score -= W_DISTANCE * total_distance; 
 
         return score;
@@ -489,72 +495,32 @@ private:
 
         // the flip action
         else if(move.action == "flip") {
-            // fr = move.get("from")
-            // if not fr:
-            //     return False, "bad flip format"
-            
-            // fx, fy = int(fr[0]), int(fr[1])
-            // piece = board[fy][fx]
-            
-            // if piece is None or piece.owner != player:
-            //     return False, "invalid piece"
-            
-            // if piece.side == "stone":
-            //     # Stone to river
-            //     orientation = move.get("orientation")
-            //     if orientation not in ("horizontal", "vertical"):
-            //         return False, "stone->river needs orientation"
-                
-            //     # Check if new river would allow flow into opponent score
-            //     board[fy][fx].side = "river"
-            //     board[fy][fx].orientation = orientation
-            //     flow = agent_river_flow(board, fx, fy, fx, fy, player, rows, cols, score_cols)
-                
-            //     # Revert for safety check
-            //     board[fy][fx].side = "stone"
-            //     board[fy][fx].orientation = None
-                
-            //     for dx, dy in flow:
-            //         if is_opponent_score_cell(dx, dy, player, rows, cols, score_cols):
-            //             return False, "flip would allow flow into opponent score cell"
-                
-            //     # Apply flip
-            //     board[fy][fx].side = "river"
-            //     board[fy][fx].orientation = orientation
-            //     return True, "flipped to river"
-            // else:
-            //     # River to stone
-            //     board[fy][fx].side = "stone"
-            //     board[fy][fx].orientation = None
-            //     return True, "flipped to stone"
+            int fx = move.from_pos[0], fy = move.from_pos[1];
+            if(board[fy][fx].at("side")=="river"){
+                board[fy][fx].at("side") = "stone";
+                board[fy][fx].at("orientation") = "NULL";
+            }
+            else if(board[fy][fx].at("side")=="stone"){
+                board[fy][fx].at("side") = "river";
+
+                if(move.orientation!="horizontal" || move.orientation!="vertical"){
+                    board[fy][fx].at("side") = "stone";
+                    return board;
+                }
+                board[fy][fx].at("orientation") = move.orientation;
+            }
         }
 
         // the rotate action
         else if(move.action == "rotate") {
-            // fr = move.get("from")
-            // if not fr:
-            //     return False, "bad rotate format"
-            
-            // fx, fy = int(fr[0]), int(fr[1])
-            // piece = board[fy][fx]
-            
-            // if piece is None or piece.owner != player or piece.side != "river":
-            //     return False, "invalid rotate"
-            
-            // # Try rotation
-            // old_orientation = piece.orientation
-            // piece.orientation = "horizontal" if piece.orientation == "vertical" else "vertical"
-            
-            // # Check flow safety after rotation
-            // flow = agent_river_flow(board, fx, fy, fx, fy, player, rows, cols, score_cols)
-            
-            // for dx, dy in flow:
-            //     if is_opponent_score_cell(dx, dy, player, rows, cols, score_cols):
-            //         # Revert rotation
-            //         piece.orientation = old_orientation
-            //         return False, "rotate would allow flow into opponent score cell"
-            
-            // return True, "rotated"
+            int fx = move.from_pos[0], fy = move.from_pos[1];
+    
+            std::string old_orientation = board[fy][fx].at("orientation");
+            if(old_orientation == "horizontal") {
+                board[fy][fx]["orientation"] = "vertical";
+            } else {
+                board[fy][fx]["orientation"] = "horizontal";
+            }
         }
 
         // the push action
