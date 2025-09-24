@@ -35,39 +35,39 @@ public:
         // if 1-step move to be in score area, preferentially choose that ('push' moves not considered yet)
         //flips: check for the score area (4 points) if river owned by us is present
 
-        // if(side == "circle"){
-        //     int row = top_score_row();
-        //     for(int c: score_cols){
-        //         const auto &p = board[c][row];
-        //         if(!p.empty()){
-        //             if(p.at("owner")==side && p.at("side")=="river"){
-        //                 Move m;
-        //                 m.action = "flip";
-        //                 m.from_pos = {row,c};
-        //                 m.to_pos = {row, c};
-        //                 m.orientation = "NULL";
-        //                 return m;
-        //             }
-        //         }
-        //     }
-        // }
+        if(side == "circle"){
+            int row = top_score_row();
+            for(int c: score_cols){
+                const auto &p = board[c][row];
+                if(!p.empty()){
+                    if(p.at("owner")==side && p.at("side")=="river"){
+                        Move m;
+                        m.action = "flip";
+                        m.from_pos = {row,c};
+                        m.to_pos = {row, c};
+                        m.orientation = "NULL";
+                        return m;
+                    }
+                }
+            }
+        }
         
-        // else{
-        //     int row = bottom_score_row(rows);
-        //     for(int c: score_cols){
-        //         const auto &p = board[c][row];
-        //         if(!p.empty()){
-        //             if(p.at("owner")==side && p.at("side")=="river"){
-        //                 Move m;
-        //                 m.action = "flip";
-        //                 m.from_pos = {row,c};
-        //                 m.to_pos = {row, c};
-        //                 m.orientation = "NULL";
-        //                 return m;
-        //             }
-        //         }
-        //     }
-        // }
+        else{
+            int row = bottom_score_row(rows);
+            for(int c: score_cols){
+                const auto &p = board[c][row];
+                if(!p.empty()){
+                    if(p.at("owner")==side && p.at("side")=="river"){
+                        Move m;
+                        m.action = "flip";
+                        m.from_pos = {row,c};
+                        m.to_pos = {row, c};
+                        m.orientation = "NULL";
+                        return m;
+                    }
+                }
+            }
+        }
         //moves: check for the 8 surrounding points 
         
         // Calculate cutoff depth
@@ -398,6 +398,7 @@ private:
         
         // flips
         if (piece_side == "stone") {
+            if(!is_own_score_cell(sx, sy, player, score_cols, rows)){
                 for (std::string orientation : {"horizontal", "vertical"}) {
                         // check if flip is safe (won't allow flow into opponent score)
                         bool safe = true;
@@ -424,7 +425,9 @@ private:
                                 moves.push_back(m);
                         }
                 }
-        } else {
+            }
+        } 
+        else {
                 // river to stone flip (this is always allowed)
                 Move m;
                 m.action = "flip";
