@@ -35,39 +35,39 @@ public:
         // if 1-step move to be in score area, preferentially choose that ('push' moves not considered yet)
         //flips: check for the score area (4 points) if river owned by us is present
 
-        if(side == "circle"){
-            int row = top_score_row();
-            for(int c: score_cols){
-                const auto &p = board[c][row];
-                if(!p.empty()){
-                    if(p.at("owner")==side && p.at("side")=="river"){
-                        Move m;
-                        m.action = "flip";
-                        m.from_pos = {row,c};
-                        m.to_pos = {row, c};
-                        m.orientation = "NULL";
-                        return m;
-                    }
-                }
-            }
-        }
+        // if(side == "circle"){
+        //     int row = top_score_row();
+        //     for(int c: score_cols){
+        //         const auto &p = board[c][row];
+        //         if(!p.empty()){
+        //             if(p.at("owner")==side && p.at("side")=="river"){
+        //                 Move m;
+        //                 m.action = "flip";
+        //                 m.from_pos = {row,c};
+        //                 m.to_pos = {row, c};
+        //                 m.orientation = "NULL";
+        //                 return m;
+        //             }
+        //         }
+        //     }
+        // }
         
-        else{
-            int row = bottom_score_row(rows);
-            for(int c: score_cols){
-                const auto &p = board[c][row];
-                if(!p.empty()){
-                    if(p.at("owner")==side && p.at("side")=="river"){
-                        Move m;
-                        m.action = "flip";
-                        m.from_pos = {row,c};
-                        m.to_pos = {row, c};
-                        m.orientation = "NULL";
-                        return m;
-                    }
-                }
-            }
-        }
+        // else{
+        //     int row = bottom_score_row(rows);
+        //     for(int c: score_cols){
+        //         const auto &p = board[c][row];
+        //         if(!p.empty()){
+        //             if(p.at("owner")==side && p.at("side")=="river"){
+        //                 Move m;
+        //                 m.action = "flip";
+        //                 m.from_pos = {row,c};
+        //                 m.to_pos = {row, c};
+        //                 m.orientation = "NULL";
+        //                 return m;
+        //             }
+        //         }
+        //     }
+        // }
         //moves: check for the 8 surrounding points 
         
         // Calculate cutoff depth
@@ -200,7 +200,7 @@ private:
         const double W_DISTANCE = 2.0;
         const double W_BLOCKING = 0.5;
         const double W_RIVERS = 0.2;
-        const double W_INPLACE = 1.0;
+        const double W_INPLACE = 10.0;
 
         // two factors included as distance to our score area and blockage due to our pieces
         // number of river pieces as river makes longer moves
@@ -216,15 +216,14 @@ private:
                 if (cell.empty()) continue;
 
                 if (cell.at("owner") == side) {
-                    if (cell.at("side") == "stone") {
-                        // Manhattan distance to the closest score cell
-                        int min_dist = 1000;
-                        for (int sx : score_cols) {
-                            min_dist = std::min(min_dist, std::abs(x - sx) + std::abs(y - own_score_row));
-                        }
-                        total_distance += min_dist;
+                    // Manhattan distance to the closest score cell
+                    int min_dist = 1000;
+                    for (int sx : score_cols) {
+                        min_dist = std::min(min_dist, std::abs(x - sx) + std::abs(y - own_score_row));
                     }
-                    else if(cell.at("side")=="river")
+                    total_distance += min_dist;
+
+                    if(cell.at("side")=="river")
                         rivers+=1;
                         
                     // Check if our pieces are surrounding opponent's score area
@@ -300,10 +299,15 @@ private:
 
                     const auto &next_cell = board[ny][nx];
 
-                    if (next_cell.empty()) destinations.push_back({nx, ny});
-                    else if (next_cell.at("side")=="river") { queue.push_back({nx, ny}); break; }
-                    else if (next_cell.at("side")=="stone") { destinations.push_back({nx, ny}); break; }
-                    else break;
+                    if (next_cell.empty()) {
+                        destinations.push_back({nx, ny});
+                    } else if (next_cell.find("side") != next_cell.end() && next_cell.at("side") == "river") {
+                        queue.push_back({nx, ny});
+                        break; 
+                    } else {
+                        // If it's a stone or anything else, the flow stops here. Do not add it as a destination.
+                        break;
+                    }
 
                     nx += dx;
                     ny += dy;
@@ -341,7 +345,7 @@ private:
                 const auto &target = board[ty][tx];
                 
                 // case 1: empty cell - simple move
-                if (target.empty()) {
+                if (board[ty][tx].empty()) {
                         Move m;
                         m.action = "move";
                         m.from_pos = {sx, sy};
@@ -379,7 +383,7 @@ private:
                                 // river pushing stone
                                 auto flow = river_flow(board, tx, ty, sx, sy, player, score_cols, true);
                                 for (auto &dest : flow) {
-                                    if (!is_opponent_score_cell(dest.first, dest.second, player, score_cols, rows)) {
+                                    if (!is_opponent_score_cell(dest.first, dest.second, player, score_cols, rows) && board[dest.second][dest.first].empty()) {
                                             Move m;
                                             m.action = "push";
                                             m.from_pos = {sx, sy};
