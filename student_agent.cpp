@@ -198,8 +198,8 @@ private:
         
         //weights
         const double W_DISTANCE = 2.0;
-        const double W_BLOCKING = 1.0;
-        const double W_RIVERS = 1.0;
+        const double W_BLOCKING = 0.5;
+        const double W_RIVERS = 0.2;
         const double W_INPLACE = 1.0;
 
         // two factors included as distance to our score area and blockage due to our pieces
@@ -533,11 +533,11 @@ private:
             int px = move.pushed_to[0];
             int py = move.pushed_to[1];
 
-            board[ty][tx] = board[fy][fx]; // move the pushing piece to target cell
-            board[fy][fx].clear();  
+            auto pushed_piece = board[ty][tx];
+            board[ty][tx] = board[fy][fx];
+            board[fy][fx].clear();
+            board[py][px] = pushed_piece;
 
-            board[py][px] = board[ty][tx]; //move pushed piece to new location
-            board[ty][tx].clear();
             }
 
         return board;
