@@ -402,7 +402,23 @@ private:
                 for (std::string orientation : {"horizontal", "vertical"}) {
                         // check if flip is safe (won't allow flow into opponent score)
                         bool safe = true;
-                
+
+                        // vertical river check for unblocked opponent score
+                        if (orientation == "vertical") {   
+                            for (int c : score_cols) {     
+                                int start_row = std::min(sy, (player=="square"?2:rows-3));
+                                int end_row   = std::max(sy, (player=="square"?2:rows-3)); 
+                                bool blocked = false; 
+                                for (int r = start_row + 1; r < end_row; ++r) { 
+                                    if (!board[r][sx].empty()) { blocked = true; break; } 
+                                }
+                                if (!blocked) { 
+                                    safe = false; 
+                                    break; 
+                                }
+                            }
+                        }
+                            
                         // create a temporary board to test the flip
                         auto temp_board = board;
                         temp_board[sy][sx]["side"] = "river";
