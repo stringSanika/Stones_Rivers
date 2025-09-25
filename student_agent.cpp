@@ -68,13 +68,50 @@ public:
                 }
             }
         }
-        //moves: check for the 8 surrounding points 
+
+        //moves and pushes
+        for (int y = 0; y < rows; ++y) {
+            for (int x = 0; x < cols; ++x) {
+                if(!is_own_score_cell(x, y, side, score_cols, rows)){
+                    const auto& piece = board[y][x];
+
+                    if(!piece.empty()){
+                        if (piece.at("owner") == side && piece.at("side") == "stone") {
+                            
+                            // Generate all possible moves for this stone
+                            auto one_step_moves = compute_valid_moves_for_piece(board, x, y, side, rows, cols, score_cols);
+
+                            for (const auto& move : one_step_moves) {
+                                // move
+                                if (move.action == "move") {
+                                    if (is_own_score_cell(move.to_pos[0], move.to_pos[1], side, score_cols, rows)) {
+                                        return move; // Preferentially take this move
+                                    }
+                                }
+                                // push
+                                else if (move.action == "push") {
+                                    const auto& pushed_piece = board[move.to_pos[1]][move.to_pos[0]];
+                                    // Ensure the piece being pushed is also our own stone
+                                    if(!pushed_piece.empty()){
+                                        if (pushed_piece.at("owner") == side && pushed_piece.at("side") == "stone") {
+                                            if (is_own_score_cell(move.pushed_to[0], move.pushed_to[1], side, score_cols, rows)) {
+                                                return move; // Preferentially take this push
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         
         // Calculate cutoff depth
         int time_component = (int)(0.9 * (1-current_player_time)); //considering 1min game time per player
         int move_component = (int)(0.1 * std::max(0, 500 - move_count));
         int depth = std::max(1, (time_component + move_component) / 60); 
-        if (current_player_time < 0.2) depth = 1;
+        if (current_player_time > 0.8) depth = 1;
 
         // Alpha-Beta search
         Move best_move;
