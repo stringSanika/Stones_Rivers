@@ -108,10 +108,10 @@ public:
         }
         
         // Calculate cutoff depth
-        int time_component = (int)(0.9 * (1-current_player_time)); //considering 1min game time per player
+        int time_component = (int)(0.9 * current_player_time); //considering 1min game time per player
         int move_component = (int)(0.1 * std::max(0, 500 - move_count));
         int depth = std::max(1, (time_component + move_component) / 60); 
-        if (current_player_time > 0.8) depth = 1;
+        if (current_player_time < 0.2) depth = 1;
 
         // Alpha-Beta search
         Move best_move;
@@ -409,6 +409,14 @@ private:
                                 int px = tx + dx, py = ty + dy;
                                 if (in_bounds(px, py, rows, cols) && board[py][px].empty() &&
                                     !is_opponent_score_cell(px, py, player, score_cols, rows)) {
+
+                                    // Check if the target is an opponent piece and the destination is our own score cell
+                                    bool is_invalid_push = (target.at("owner") == opponent_side && 
+                                                            is_own_score_cell(px, py, player, score_cols, rows));
+                                    if (is_invalid_push) {
+                                        continue; // Skip this invalid move
+                                    }
+                                    
                                     Move m;
                                     m.action = "push";
                                     m.from_pos = {sx, sy};
@@ -421,12 +429,19 @@ private:
                                 auto flow = river_flow(board, tx, ty, sx, sy, player, score_cols, true);
                                 for (auto &dest : flow) {
                                     if (!is_opponent_score_cell(dest.first, dest.second, player, score_cols, rows) && board[dest.second][dest.first].empty()) {
-                                            Move m;
-                                            m.action = "push";
-                                            m.from_pos = {sx, sy};
-                                            m.to_pos = {tx, ty};
-                                            m.pushed_to = {dest.first, dest.second};
-                                            moves.push_back(m);
+
+                                        // Check if the target is an opponent piece and the destination is our own score cell
+                                        bool is_invalid_push = (target.at("owner") == opponent_side &&
+                                                                is_own_score_cell(dest.first, dest.second, player, score_cols, rows));
+                                        if (is_invalid_push) {
+                                            continue; // Skip this invalid move
+                                        }
+                                        Move m;
+                                        m.action = "push";
+                                        m.from_pos = {sx, sy};
+                                        m.to_pos = {tx, ty};
+                                        m.pushed_to = {dest.first, dest.second};
+                                        moves.push_back(m);
                                     }
                                 }
                         }
