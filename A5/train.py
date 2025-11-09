@@ -5,24 +5,61 @@ import torch.nn.functional as F
 from collections import deque
 import random
 import numpy as np
+import argparse # <-- IMPORTED
+import os
 
-from model import GameNetwork, NUM_BOARD_CHANNELS, BOARD_HEIGHT, BOARD_WIDTH
+from model import GameNetwork, NUM_CHANNELS
 from mcts import MCTS
 from simple_game_env import Game
 from utils import Utils 
 
 # --- Hyperparameters ---
-NUM_EPOCHS = 20
-GAMES_PER_EPOCH = 5
+NUM_EPOCHS = 100
+GAMES_PER_EPOCH = 30
 BATCH_SIZE = 32
 REPLAY_BUFFER_SIZE = 50000
 LEARNING_RATE = 0.001
 
 def main():
-    network = GameNetwork()
+    # --- 1. Parse Command-Line Arguments ---
+    parser = argparse.ArgumentParser(description="Train RL agent for Stones & Rivers")
+    parser.add_argument(
+        '--board-size', 
+        type=str, 
+        default='small', 
+        choices=['small', 'medium', 'large'],
+        help='The board size to train on.'
+    )
+    args = parser.parse_args()
+    
+    print(f"Starting training for: {args.board_size} board")
+    
+    # --- 2. Set up size-specific variables ---
+    if args.board_size == 'small':
+        ROWS, COLS = 13, 12
+    elif args.board_size == 'medium':
+        ROWS, COLS = 15, 14
+    else: # large
+        ROWS, COLS = 17, 16
+        
+    MODEL_PATH = f"model_{args.board_size}.pth"
+    TRACED_MODEL_PATH = f"model_{args.board_size}.pt"
+
+    # --- 3. Initialize size-specific components ---
+    game_env = Game(board_size_name=args.board_size)
+    utils = Utils(rows=ROWS, cols=COLS)
+    network = GameNetwork(
+        rows=ROWS, 
+        cols=COLS, 
+        total_possible_moves=utils.TOTAL_POSSIBLE_MOVES
+    )
+    
+    # Load weights if they already exist to continue training
+    if os.path.exists(MODEL_PATH):
+        print("Loading existing model weights...")
+        network.load_state_dict(torch.load(MODEL_PATH))
+        
     optimizer = optim.Adam(network.parameters(), lr=LEARNING_RATE)
-    game_env = Game()
-    utils = Utils()
     mcts = MCTS(network, game_env, utils)
     
     replay_buffer = deque(maxlen=REPLAY_BUFFER_SIZE)
@@ -46,12 +83,8 @@ def main():
             result = game_env.get_result(state, move_count)
             
             for state_data, policy_data in game_data:
-                # --- FIXED board_to_tensor CALL (ADDED state_data[1] for player) ---
-                replay_buffer.append((
-                    utils.board_to_tensor(state_data[0], state_data[1]), 
-                    policy_data, 
-                    result
-                ))
+                # Store the raw state tuple, not the tensor (Option 1 memory fix)
+                replay_buffer.append((state_data, policy_data, result))
                 result = -result 
             
             print(f"Epoch {epoch+1}, Game {game_num+1} finished.")
@@ -64,19 +97,17 @@ def main():
         for _ in range(100): 
             batch = random.sample(replay_buffer, BATCH_SIZE)
             
-            # state_batch is a tuple of tensors, needs stacking
-            state_batch_tuple, policy_batch, value_batch = zip(*batch)
+            # Unzip and pad the batch "just-in-time"
+            state_data_batch, policy_batch, value_batch = zip(*batch)
             
-            # --- CORRECTED Stacking ---
-            # unsqueeze(0) was already done in utils, so just stack
-            state_tensors = torch.cat(state_batch_tuple, dim=0) 
+            state_tensor_list = [utils.board_to_tensor(s[0], s[1]) for s in state_data_batch]
+            state_tensors = torch.cat(state_tensor_list, dim=0)
             
             true_policies = torch.tensor(np.array(policy_batch), dtype=torch.float32)
             true_values = torch.tensor(np.array(value_batch), dtype=torch.float32).unsqueeze(1)
             
             pred_policies_logs, pred_values = network(state_tensors)
             
-            # Use negative log-likelihood for policy loss
             policy_loss = -torch.sum(true_policies * pred_policies_logs) / BATCH_SIZE
             value_loss = F.mse_loss(pred_values, true_values)
             loss = policy_loss + value_loss
@@ -85,20 +116,16 @@ def main():
             loss.backward()
             optimizer.step()
 
-        # 3. Save the model (both .pth for Python and .pt for C++)
-        print("Saving models...")
-        # Save the standard .pth state dict
-        torch.save(network.state_dict(), "model.pth")
+        # 3. Save the models with size-specific names
+        print(f"Saving models to {MODEL_PATH} and {TRACED_MODEL_PATH}...")
+        torch.save(network.state_dict(), MODEL_PATH)
 
-        # --- ADDED: Save the TRACED model for C++ (LibTorch) ---
         try:
-            print("Saving traced model (model.pt) for C++...")
-            network.eval() # Put model in eval mode for tracing
-            # Create a dummy input with the correct size
-            dummy_input = torch.zeros(1, NUM_BOARD_CHANNELS, BOARD_HEIGHT, BOARD_WIDTH)
+            network.eval() 
+            dummy_input = torch.zeros(1, NUM_CHANNELS, ROWS, COLS)
             traced_model = torch.jit.trace(network, dummy_input)
-            traced_model.save("model.pt") # Save as .pt
-            network.train() # Put model back in train mode
+            traced_model.save(TRACED_MODEL_PATH)
+            network.train() 
             print("Traced model saved successfully.")
         except Exception as e:
             print(f"Error saving traced model: {e}")

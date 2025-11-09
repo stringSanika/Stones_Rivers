@@ -7,23 +7,22 @@
 #include <string>
 #include <vector>
 #include <map>
-#include <memory> // For std::shared_ptr
+#include <memory> 
 #include <cmath>
 #include <algorithm>
 #include <set>
-#include <chrono> // For time management
+#include <chrono> 
 #include <stdexcept>
 
 namespace py = pybind11;
 using Board = std::vector<std::vector<std::map<std::string, std::string>>>;
 
 // --- Constants ---
-const int NUM_CHANNELS = 5;    // Must match model.py and utils.py
-const int BOARD_HEIGHT = 17; // Must match model.py and utils.py
-const int BOARD_WIDTH = 16;  // Must match model.py and utils.py
-const double C_PUCT = 1.0;   // MCTS exploration constant
+// (No more global size constants)
+const int NUM_CHANNELS = 5;
+const double C_PUCT = 1.0; 
 
-// --- Move Struct ---
+// --- Move Struct (remains the same) ---
 struct Move {
     std::string action;
     std::vector<int> from_pos;
@@ -32,8 +31,7 @@ struct Move {
     std::string orientation;
 };
 
-// --- Game Logic Functions (Required for MCTS simulation) ---
-
+// --- Game Logic Functions (remain the same) ---
 bool in_bounds(int r, int c, int rows, int cols) {
     return 0 <= r < rows && 0 <= c < cols;
 }
@@ -245,21 +243,27 @@ Board apply_move(Board board, const Move& move, const std::string& player) {
 }
 
 std::string check_win(const Board& board, int rows, int cols, const std::vector<int>& score_cols) {
+    // This needs to be dynamic based on win_count
     int circle_count = 0, square_count = 0;
     int top = top_score_row(), bot = bottom_score_row(rows);
+    
+    int win_count = 4; // Default
+    if (rows == 15) win_count = 5;
+    else if (rows == 17) win_count = 6;
+    
     for (int c : score_cols) {
         if (!board[top][c].empty() && board[top][c].at("owner") == "circle" && board[top][c].at("side") == "stone")
             circle_count++;
         if (!board[bot][c].empty() && board[bot][c].at("owner") == "square" && board[bot][c].at("side") == "stone")
             square_count++;
     }
-    // Assuming win count is 4 for 13x12 board
-    if (circle_count >= 4) return "circle";
-    if (square_count >= 4) return "square";
+    if (circle_count >= win_count) return "circle";
+    if (square_count >= win_count) return "square";
     return "";
 }
 
-// --- Action Space Mapping (Must match utils.py) ---
+
+// --- Action Space Mapping (now a class) ---
 class MoveMapper {
 private:
     std::map<std::vector<std::string>, int> move_to_idx;
@@ -272,34 +276,32 @@ private:
 public:
     int TOTAL_POSSIBLE_MOVES;
 
-    MoveMapper() {
-        // This MUST perfectly mirror the logic from utils.py
-        
+    MoveMapper(int rows, int cols) {
         // 1. Move/Push Intents
-        std::vector<std::pair<int, int>> dirs = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}}; // Up, Right, Down, Left
-        for (int r = 0; r < BOARD_HEIGHT; ++r) {
-            for (int c = 0; c < BOARD_WIDTH; ++c) {
+        std::vector<std::pair<int, int>> dirs = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}};
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
                 for (const auto& dir : dirs) {
                     add_mapping({"move", std::to_string(r), std::to_string(c), std::to_string(dir.first), std::to_string(dir.second)});
                 }
             }
         }
         // 2. Flip (Stone -> River)
-        for (int r = 0; r < BOARD_HEIGHT; ++r) {
-            for (int c = 0; c < BOARD_WIDTH; ++c) {
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
                 add_mapping({"flip_to_horiz", std::to_string(r), std::to_string(c)});
                 add_mapping({"flip_to_vert", std::to_string(r), std::to_string(c)});
             }
         }
         // 3. Flip (River -> Stone)
-        for (int r = 0; r < BOARD_HEIGHT; ++r) {
-            for (int c = 0; c < BOARD_WIDTH; ++c) {
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
                 add_mapping({"flip_to_stone", std::to_string(r), std::to_string(c)});
             }
         }
         // 4. Rotate (River)
-        for (int r = 0; r < BOARD_HEIGHT; ++r) {
-            for (int c = 0; c < BOARD_WIDTH; ++c) {
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
                 add_mapping({"rotate", std::to_string(r), std::to_string(c)});
             }
         }
@@ -316,30 +318,26 @@ public:
             int dr = to_r - r;
             int dc = to_c - c;
             
-            // Normalize to a 1-step direction (this is the "intent")
             if (dr > 0) dr = 1; else if (dr < 0) dr = -1;
             if (dc > 0) dc = 1; else if (dc < 0) dc = -1;
             
-            // Handle cases where dr or dc is 0
-            if (dr != 0 && dc != 0) { // Not a straight move
+            if (dr != 0 && dc != 0) {
                  if (std::abs(dr) > std::abs(dc)) dc = 0; else dr = 0;
             }
-
             return {"move", std::to_string(r), std::to_string(c), std::to_string(dr), std::to_string(dc)};
         }
         else if (move.action == "flip") {
-            if (move.orientation == "horizontal") {
+            if (move.orientation == "horizontal")
                 return {"flip_to_horiz", std::to_string(r), std::to_string(c)};
-            } else if (move.orientation == "vertical") {
+            else if (move.orientation == "vertical")
                 return {"flip_to_vert", std::to_string(r), std::to_string(c)};
-            } else {
+            else
                 return {"flip_to_stone", std::to_string(r), std::to_string(c)};
-            }
         }
         else if (move.action == "rotate") {
             return {"rotate", std::to_string(r), std::to_string(c)};
         }
-        return {}; // Should not happen
+        return {};
     }
 
     int get_index(const Move& move) const {
@@ -348,13 +346,18 @@ public:
         if (move_to_idx.count(key)) {
             return move_to_idx.at(key);
         }
-        return -1; // Move not in map (e.g., out of bounds for 17x16)
+        return -1;
     }
 };
 
-// --- Global Variables ---
-std::shared_ptr<torch::jit::script::Module> global_network = nullptr;
-std::unique_ptr<MoveMapper> global_move_mapper = nullptr;
+// --- Global Variables: One for each model size ---
+std::shared_ptr<torch::jit::script::Module> g_network_small = nullptr;
+std::shared_ptr<torch::jit::script::Module> g_network_medium = nullptr;
+std::shared_ptr<torch::jit::script::Module> g_network_large = nullptr;
+
+std::unique_ptr<MoveMapper> g_mapper_small = nullptr;
+std::unique_ptr<MoveMapper> g_mapper_medium = nullptr;
+std::unique_ptr<MoveMapper> g_mapper_large = nullptr;
 
 // --- MCTS Node ---
 struct MCTSNode {
@@ -408,12 +411,9 @@ struct MCTSNode {
 };
 
 // --- Helper Functions (C++ / LibTorch) ---
-torch::Tensor board_to_tensor(const Board& board, const std::string& player) {
-    int rows = board.size();
-    int cols = board[0].size();
-    
-    // Create tensor on the CPU
-    auto tensor = torch::zeros({1, NUM_CHANNELS, BOARD_HEIGHT, BOARD_WIDTH}, torch::kCPU);
+// Now takes rows/cols and does NO padding
+torch::Tensor board_to_tensor(const Board& board, const std::string& player, int rows, int cols) {
+    auto tensor = torch::zeros({1, NUM_CHANNELS, rows, cols}, torch::kCPU);
     auto accessor = tensor.accessor<float, 4>();
     
     std::string opponent = (player == "circle") ? "square" : "circle";
@@ -421,9 +421,6 @@ torch::Tensor board_to_tensor(const Board& board, const std::string& player) {
 
     for (int r = 0; r < rows; ++r) {
         for (int c = 0; c < cols; ++c) {
-            // Check padding
-            if (r >= BOARD_HEIGHT || c >= BOARD_WIDTH) continue; 
-            
             const auto& piece = board[r][c];
             if (!piece.empty()) {
                 if (piece.at("owner") == player) {
@@ -440,13 +437,19 @@ torch::Tensor board_to_tensor(const Board& board, const std::string& player) {
     return tensor;
 }
 
-std::map<int, Move> get_legal_moves_map(const Board& board, const std::string& player, const std::vector<int>& score_cols) {
+// Now takes the specific mapper to use
+std::map<int, Move> get_legal_moves_map(
+    const MoveMapper& mapper, 
+    const Board& board, 
+    const std::string& player, 
+    const std::vector<int>& score_cols) 
+{
     std::map<int, Move> legal_moves_map;
     auto moves = generate_all_valid_moves(board, player, score_cols);
     
     for (const auto& move : moves) {
-        int move_idx = global_move_mapper->get_index(move);
-        if (move_idx != -1) { // If the move is valid in our mapping
+        int move_idx = mapper.get_index(move);
+        if (move_idx != -1) { 
             legal_moves_map[move_idx] = move;
         }
     }
@@ -459,58 +462,74 @@ class StudentAgent {
 public:
     explicit StudentAgent(std::string player_side) : side(std::move(player_side)) {
         opponent_side = (side == "circle") ? "square" : "circle";
-        if (!global_network) {
-            try {
-                // Load the traced model
-                global_network = std::make_shared<torch::jit::script::Module>(
-                    torch::jit::load("model.pt") // <-- Must be .pt file
-                );
-                global_network->eval();
-            } catch (const c10::Error& e) {
-                // Handle error
+        
+        // --- Load ALL THREE models and mappers on init ---
+        try {
+            if (!g_network_small) {
+                g_network_small = std::make_shared<torch::jit::script::Module>(torch::jit::load("model_small.pt"));
+                g_network_small->eval();
+                g_mapper_small = std::make_unique<MoveMapper>(13, 12);
             }
-        }
-        if (!global_move_mapper) {
-            global_move_mapper = std::make_unique<MoveMapper>();
+            if (!g_network_medium) {
+                g_network_medium = std::make_shared<torch::jit::script::Module>(torch::jit::load("model_medium.pt"));
+                g_network_medium->eval();
+                g_mapper_medium = std::make_unique<MoveMapper>(15, 14);
+            }
+            if (!g_network_large) {
+                g_network_large = std::make_shared<torch::jit::script::Module>(torch::jit::load("model_large.pt"));
+                g_network_large->eval();
+                g_mapper_large = std::make_unique<MoveMapper>(17, 16);
+            }
+        } catch (const c10::Error& e) {
+             // Failed to load models
         }
     }
 
     Move choose(const Board& board, int rows, int cols, const std::vector<int>& score_cols,
                 float current_player_time, float opponent_time) {
         
-        if (!global_network || !global_move_mapper) {
+        // --- 1. Select the correct model and mapper based on board size ---
+        std::shared_ptr<torch::jit::script::Module>& current_network = g_network_small;
+        MoveMapper* current_mapper = g_mapper_small.get();
+
+        if (rows == 15) {
+            current_network = g_network_medium;
+            current_mapper = g_mapper_medium.get();
+        } else if (rows == 17) {
+            current_network = g_network_large;
+            current_mapper = g_mapper_large.get();
+        }
+
+        if (!current_network || !current_mapper) {
             auto failsafe_moves = generate_all_valid_moves(board, side, score_cols);
             return failsafe_moves.empty() ? Move{} : failsafe_moves[0];
         }
         
-        // Use a 500ms safety buffer
         auto time_limit = std::chrono::milliseconds((int)(current_player_time * 1000) - 500);
-        if (time_limit.count() <= 100) {
-             time_limit = std::chrono::milliseconds(100); // Minimum 100ms
-        }
+        if (time_limit.count() <= 100) time_limit = std::chrono::milliseconds(100);
         auto start_time = std::chrono::high_resolution_clock::now();
 
-        // 1. Get Root Predictions
-        auto state_tensor = board_to_tensor(board, side);
-        torch::NoGradGuard no_grad; // Disable gradient calculation
+        // --- 2. Get Root Predictions ---
+        auto state_tensor = board_to_tensor(board, side, rows, cols); // Pass dynamic size
+        torch::NoGradGuard no_grad; 
         
-        auto outputs = global_network->forward({state_tensor}).toTuple();
+        auto outputs = current_network->forward({state_tensor}).toTuple();
         auto policy_tensor = outputs->elements()[0].toTensor().cpu();
         auto value_tensor = outputs->elements()[1].toTensor().cpu();
         float root_value = value_tensor.item<float>();
 
-        auto legal_moves = get_legal_moves_map(board, side, score_cols);
+        auto legal_moves = get_legal_moves_map(*current_mapper, board, side, score_cols);
         if (legal_moves.empty()) return {};
 
         auto root = std::make_shared<MCTSNode>(nullptr, 1.0, Move{});
         root->expand(policy_tensor.squeeze(0), legal_moves);
 
-        // 2. MCTS Search Loop
+        // --- 3. MCTS Search Loop ---
         int simulations = 0;
         while(true) {
             auto now = std::chrono::high_resolution_clock::now();
             if (std::chrono::duration_cast<std::chrono::milliseconds>(now - start_time) > time_limit)
-                break; // Time's up
+                break; 
 
             auto node = root;
             Board sim_board = board;
@@ -531,22 +550,22 @@ public:
             if (!winner.empty()) {
                 value = (winner == side) ? 1.0 : -1.0;
             } else {
-                auto leaf_tensor = board_to_tensor(sim_board, sim_player);
-                auto leaf_outputs = global_network->forward({leaf_tensor}).toTuple();
+                auto leaf_tensor = board_to_tensor(sim_board, sim_player, rows, cols); // Pass dynamic size
+                auto leaf_outputs = current_network->forward({leaf_tensor}).toTuple();
                 auto leaf_policy = leaf_outputs->elements()[0].toTensor().cpu();
                 auto leaf_value = leaf_outputs->elements()[1].toTensor().cpu();
                 value = leaf_value.item<float>();
                 
-                auto sim_legal_moves = get_legal_moves_map(sim_board, sim_player, score_cols);
+                auto sim_legal_moves = get_legal_moves_map(*current_mapper, sim_board, sim_player, score_cols);
                 node->expand(leaf_policy.squeeze(0), sim_legal_moves);
             }
             
-            // 3. Backpropagate (Value is from sim_player's perspective)
+            // 3. Backpropagate
             node->backpropagate(value);
             simulations++;
         }
         
-        // 3. Select best move (child of root with most visits)
+        // --- 4. Select best move ---
         std::shared_ptr<MCTSNode> best_child = nullptr;
         int max_visits = -1;
         for (auto const& [move_idx, child] : root->children) {
@@ -556,7 +575,6 @@ public:
             }
         }
         
-        // Failsafe in case no simulations were run
         if (!best_child) {
             return legal_moves.empty() ? Move{} : legal_moves.begin()->second;
         }
@@ -569,15 +587,15 @@ private:
     std::string opponent_side;
 };
 
-// --- PyBind11 Bindings ---
+// --- PyBind11 Bindings (remains the same) ---
 PYBIND11_MODULE(student_agent_module, m) {
     py::class_<Move>(m, "Move")
         .def(py::init<>())
-        .def_readwrite("action", &Move::action)     // CORRECT
-        .def_readwrite("from_pos", &Move::from_pos) // CORRECT
-        .def_readwrite("to_pos", &Move::to_pos)     // CORRECT
-        .def_readwrite("pushed_to", &Move::pushed_to) // CORRECT
-        .def_readwrite("orientation", &Move::orientation); // CORRECT
+        .def_readwrite("action", &Move::action)
+        .def_readwrite("from_pos", &Move::from_pos)
+        .def_readwrite("to_pos", &Move::to_pos)
+        .def_readwrite("pushed_to", &Move::pushed_to)
+        .def_readwrite("orientation", &Move::orientation);
 
     py::class_<StudentAgent>(m, "StudentAgent")
         .def(py::init<std::string>())

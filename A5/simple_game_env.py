@@ -2,19 +2,17 @@
 import copy
 import random
 
-# --- Piece Class (optional but cleaner) ---
-# Using a simple class is easier than dictionaries
+# --- Piece Class (remains the same) ---
 class Piece:
     def __init__(self, owner: str, side: str = "stone", orientation: str = None):
         self.owner = owner
         self.side = side
         self.orientation = orientation if orientation else "horizontal"
-
     def to_dict(self):
         return {"owner": self.owner, "side": self.side, "orientation": self.orientation}
 
-# --- Helper Functions (Ported from C++/gameEngine.py) ---
-
+# --- All Helper Functions (river_flow, compute_valid_moves, etc.) ---
+# --- (remain exactly the same as you provided) ---
 def in_bounds(r, c, rows, cols):
     return 0 <= r < rows and 0 <= c < cols
 
@@ -23,7 +21,7 @@ def top_score_row():
 
 def bottom_score_row(rows):
     return rows - 3
-
+# ... (all other helper functions like river_flow, compute_valid_moves_for_piece, etc.) ...
 def is_opponent_score_cell(c, r, player, score_cols, rows):
     if player == "circle":
         return r == bottom_score_row(rows) and c in score_cols
@@ -192,7 +190,7 @@ def compute_valid_moves_for_piece(board, sx, sy, player, rows, cols, score_cols)
             
     return moves
 
-def check_win(board, rows, cols, score_cols):
+def check_win(board, rows, cols, score_cols, win_count): # <-- Added win_count
     """Checks for a win condition."""
     circle_count = 0
     square_count = 0
@@ -208,29 +206,46 @@ def check_win(board, rows, cols, score_cols):
         if q and q.owner == "square" and q.side == "stone":
             square_count += 1
             
-    if circle_count >= 4: return "circle" # Assumes 4-to-win
-    if square_count >= 4: return "square"
+    if circle_count >= win_count: return "circle"
+    if square_count >= win_count: return "square"
     return None
 
 class Game:
-    """A simplified, headless game environment for training."""
+    """
+    A simplified, headless game environment for training.
+    NOW PARAMETERIZED FOR BOARD SIZE.
+    """
     
-    def __init__(self, rows=13, cols=12):
-        self.rows = rows
-        self.cols = cols
+    def __init__(self, board_size_name: str = "small"):
+        if board_size_name == "small":
+            self.rows = 13
+            self.cols = 12
+            self.win_count = 4
+            self.score_col_count = 4
+        elif board_size_name == "medium":
+            self.rows = 15
+            self.cols = 14
+            self.win_count = 5
+            self.score_col_count = 5
+        elif board_size_name == "large":
+            self.rows = 17
+            self.cols = 16
+            self.win_count = 6
+            self.score_col_count = 6
+        else:
+            raise ValueError(f"Unknown board_size_name: {board_size_name}")
+            
         self.score_cols = self._get_score_cols()
-        self.win_count = 4 # You can adjust this based on board size
 
     def _get_score_cols(self):
-        w = 4 # Can be 4, 5, or 6
+        w = self.score_col_count
         start = max(0, (self.cols - w) // 2)
         return list(range(start, start + w))
 
     def get_initial_state(self):
-        """Returns a new board state."""
+        """Returns a new board state based on self.rows/cols."""
         board = [[None for _ in range(self.cols)] for _ in range(self.rows)]
         
-        # This logic is from gameEngine.py
         width = min(6, max(2, self.cols - 6))
         start_cols = list(range((self.cols - width)//2, (self.cols - width)//2 + width))
         top_rows = [3,4]
@@ -272,7 +287,6 @@ class Game:
             tx, ty = to[0], to[1]
             new_board[ty][tx] = new_board[fy][fx]
             new_board[fy][fx] = None
-            
         elif action == "push":
             to = move.get("to")
             tx, ty = to[0], to[1]
@@ -283,12 +297,10 @@ class Game:
             new_board[ty][tx] = new_board[fy][fx]
             new_board[fy][fx] = None
             
-            # Pushing with a river flips it to stone
             mover = new_board[ty][tx]
             if mover.side == "river":
                 mover.side = "stone"
                 mover.orientation = None
-        
         elif action == "flip":
             piece = new_board[fy][fx]
             if piece.side == "stone":
@@ -297,13 +309,9 @@ class Game:
             else:
                 piece.side = "stone"
                 piece.orientation = None
-                
         elif action == "rotate":
             piece = new_board[fy][fx]
-            if piece.orientation == "horizontal":
-                piece.orientation = "vertical"
-            else:
-                piece.orientation = "horizontal"
+            piece.orientation = "horizontal" if piece.orientation == "vertical" else "horizontal"
         
         return (new_board, "square" if player == "circle" else "circle")
 
@@ -313,26 +321,21 @@ class Game:
         if move_count >= 500:
             return True
         
-        winner = check_win(board, self.rows, self.cols, self.score_cols)
+        winner = check_win(board, self.rows, self.cols, self.score_cols, self.win_count)
         return winner is not None
 
     def get_result(self, state, move_count):
-        """
-        Gets the game result from the perspective of the *previous* player.
-        Returns +1 for a win, -1 for a loss, 0 for a draw.
-        """
+        """Gets the game result from the perspective of the *previous* player."""
         board, current_player = state
         
-        winner = check_win(board, self.rows, self.cols, self.score_cols)
+        winner = check_win(board, self.rows, self.cols, self.score_cols, self.win_count)
         
-        if winner is None or move_count >= 500:
-            return 0
+        if winner is None: # Check for draw
+            if move_count >= 500:
+                return 0.0
+            else:
+                return None # Game not over
         
-        # If the winner is 'circle' and current_player is 'square',
-        # it means 'circle' (the previous player) won.
         previous_player = "square" if current_player == "circle" else "circle"
         
-        if winner == previous_player:
-            return 1
-        else:
-            return -1
+        return 1.0 if winner == previous_player else -1.0

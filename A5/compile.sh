@@ -1,18 +1,22 @@
 #!/bin/bash
 set -e # Exit immediately if a command fails
 
-# Get the absolute path to the libtorch directory
+# 1. Get the absolute path to the libtorch directory
 LIBTORCH_PATH="$(pwd)/libtorch"
 
-# 1. Create build directory if it doesn't exist
+# 2. Get the absolute path to the pybind11 CMake files (NEW)
+# This asks your Python's pybind11 installation where its CMake files are
+PYBIND11_PATH=$(python3 -m pybind11 --cmakedir)
+
+# 3. Create build directory if it doesn't exist
 mkdir -p build
 cd build
 
-# 2. Run CMake and pass the LibTorch path
-#    This version is more explicit, using -DTorch_DIR
-cmake -DCMAKE_PREFIX_PATH=${LIBTORCH_PATH} -DTorch_DIR=${LIBTORCH_PATH}/share/cmake/Torch ..
+# 4. Run CMake and pass BOTH paths
+#    CMake uses a semicolon (;) to separate multiple paths
+cmake -DCMAKE_PREFIX_PATH="${LIBTORCH_PATH};${PYBIND11_PATH}" ..
 
-# 3. Compile the code
+# 5. Compile the code
 cmake --build .
 
 echo "✅ Compilation successful!"
