@@ -352,21 +352,45 @@ class Game:
         return (new_board, next_player), total_immediate_reward
 
     def is_terminal(self, state, move_count):
+        """Checks if the game is over (win, 500-move draw, or stalemate)."""
         board, player = state
+        
+        # 1. Check for win
+        winner = check_win(board, self.rows, self.cols, self.score_cols, self.win_count)
+        if winner is not None:
+            return True
+            
+        # 2. Check for move count
         if move_count >= 500:
             return True
-        winner = check_win(board, self.rows, self.cols, self.score_cols, self.win_count)
-        return winner is not None
+        
+        # --- START FIX ---
+        # 3. NEW: Check for stalemate (no legal moves)
+        if not self.get_legal_moves(state):
+            return True
+        # --- END FIX ---
+            
+        return False
 
     def get_result(self, state, move_count):
+        """Gets the game result from the perspective of the *previous* player."""
         board, current_player = state
+        
         winner = check_win(board, self.rows, self.cols, self.score_cols, self.win_count)
         
-        if winner is None:
+        if winner is None: # Check for draw
             if move_count >= 500:
                 return 0.0
+            
+            # --- START FIX ---
+            # NEW: Check for stalemate
+            if not self.get_legal_moves(state):
+                return 0.0 # Stalemate is a draw
+            # --- END FIX ---
+            
             else:
-                return None 
+                return None # Game not over
         
         previous_player = "square" if current_player == "circle" else "circle"
+        
         return 1.0 if winner == previous_player else -1.0
