@@ -92,10 +92,12 @@ class MCTS:
             
             # --- Select ---
             while node.children:
+                # --- FIXED index_to_move LOGIC ---
                 move_idx, node = node.select_child()
                 action_tuple = self.utils.index_to_action_tuple(move_idx)
                 move_dict = self.utils.tuple_to_move_dict(action_tuple)
-                sim_state = self.game.apply_move(sim_state, move_dict)
+                # Unpack the (new_state, reward) tuple and discard the reward
+                sim_state, _ = self.game.apply_move(sim_state, move_dict)
             
             # --- Expand & Evaluate ---
             # ... (This logic is correct from your file) ...

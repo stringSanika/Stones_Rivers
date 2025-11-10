@@ -190,6 +190,28 @@ def compute_valid_moves_for_piece(board, sx, sy, player, rows, cols, score_cols)
             
     return moves
 
+# --- ADD THIS HELPER FUNCTION ---
+def calculate_total_distance(board, player, rows, cols, score_cols):
+    """Calculates the sum of Manhattan distances for all of a player's stones."""
+    if player == "circle":
+        score_row = top_score_row()
+    else:
+        score_row = bottom_score_row(rows)
+    
+    total_distance = 0
+    stone_count = 0
+    
+    for r in range(rows):
+        for c in range(cols):
+            piece = board[r][c]
+            if piece and piece.owner == player and piece.side == "stone":
+                min_dist = min(abs(c - sx) + abs(r - score_row) for sx in score_cols)
+                total_distance += min_dist
+                stone_count += 1
+    
+    # Return average distance (or a large number if no stones)
+    return total_distance / (stone_count + 1e-6) if stone_count > 0 else 1000.0
+
 def check_win(board, rows, cols, score_cols, win_count): # <-- Added win_count
     """Checks for a win condition."""
     circle_count = 0
@@ -273,11 +295,19 @@ class Game:
                     )
         return all_moves
 
+    # --- REPLACE your 'apply_move' function with this ---
     def apply_move(self, state, move):
-        """Returns the new state after making a move."""
+        """
+        Returns the new state after making a move.
+        NOW ALSO RETURNS A SMALL, SHAPED REWARD.
+        """
         board, player = state
-        new_board = copy.deepcopy(board)
         
+        # --- 1. Calculate distance BEFORE the move ---
+        avg_dist_before = calculate_total_distance(board, player, self.rows, self.cols, self.score_cols)
+        
+        # --- 2. Apply the move (your existing logic) ---
+        new_board = copy.deepcopy(board)
         action = move.get("action")
         fr = move.get("from")
         fx, fy = fr[0], fr[1]
@@ -288,7 +318,7 @@ class Game:
             new_board[ty][tx] = new_board[fy][fx]
             new_board[fy][fx] = None
         elif action == "push":
-            to = move.get("to")
+            to = move.GET("to")
             tx, ty = to[0], to[1]
             pushed = move.get("pushed_to")
             px, py = pushed[0], pushed[1]
@@ -313,7 +343,17 @@ class Game:
             piece = new_board[fy][fx]
             piece.orientation = "horizontal" if piece.orientation == "vertical" else "horizontal"
         
-        return (new_board, "square" if player == "circle" else "circle")
+        next_player = "square" if player == "circle" else "circle"
+        
+        # --- 3. Calculate distance AFTER the move ---
+        avg_dist_after = calculate_total_distance(new_board, player, self.rows, self.cols, self.score_cols)
+        
+        # --- 4. Calculate the reward ---
+        # A positive reward means we got closer to the goal.
+        reward = 5*(avg_dist_before - avg_dist_after)
+        
+        # --- 5. Return (new_state, reward) ---
+        return (new_board, next_player), reward
 
     def is_terminal(self, state, move_count):
         """Checks if the game is over (win or 500-move draw)."""

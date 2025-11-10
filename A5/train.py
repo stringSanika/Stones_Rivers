@@ -14,8 +14,10 @@ from simple_game_env import Game
 from utils import Utils 
 
 # --- Hyperparameters ---
-NUM_EPOCHS = 100
-GAMES_PER_EPOCH = 30
+# NUM_EPOCHS = 600
+# GAMES_PER_EPOCH = 30
+NUM_EPOCHS = 5
+GAMES_PER_EPOCH = 1
 BATCH_SIZE = 32
 REPLAY_BUFFER_SIZE = 50000
 LEARNING_RATE = 0.001
@@ -68,27 +70,49 @@ def main():
     for epoch in range(NUM_EPOCHS):
         print(f"--- Epoch {epoch+1}/{NUM_EPOCHS} ---")
         
-        # 1. Generate Self-Play Data
         for game_num in range(GAMES_PER_EPOCH):
-            game_data = []
+            game_data = [] # This will now store (state, mcts_policy, immediate_reward)
             state = game_env.get_initial_state()
             move_count = 0
             
             while not game_env.is_terminal(state, move_count):
                 move, mcts_policy = mcts.run_search(state)
-                game_data.append((state, mcts_policy))
-                state = game_env.apply_move(state, move)
+                
+                # --- Store state and policy BEFORE the move ---
+                game_data.append((state, mcts_policy)) 
+                
+                # --- Get NEW STATE and IMMEDIATE REWARD from apply_move ---
+                (new_state, immediate_reward) = game_env.apply_move(state, move)
+                
+                # --- Store the reward ---
+                game_data[-1] = (state, mcts_policy, immediate_reward)
+                
+                state = new_state
                 move_count += 1
             
-            result = game_env.get_result(state, move_count)
+            # --- Game is over, get the FINAL result ---
+            terminal_result = game_env.get_result(state, move_count) # +1, -1, or 0
             
-            for state_data, policy_data in game_data:
-                # Store the raw state tuple, not the tensor (Option 1 memory fix)
-                replay_buffer.append((state_data, policy_data, result))
-                result = -result 
+            # --- Backfill the rewards ---
+            running_reward = terminal_result
+            
+            for (state_data, policy_data, imm_reward) in reversed(game_data):
+                # The value of a state is its immediate reward + the value of the next state
+                # (This is a simplified temporal-difference update)
+                current_value = imm_reward + running_reward
+                
+                replay_buffer.append((
+                    utils.board_to_tensor(state_data[0], state_data[1]), 
+                    policy_data, 
+                    current_value # <-- Store the calculated value
+                ))
+                
+                # The "value" for the previous state is the value of this state
+                # (flipped for the other player)
+                running_reward = -current_value 
             
             print(f"Epoch {epoch+1}, Game {game_num+1} finished.")
-            
+
         # 2. Train the Network
         if len(replay_buffer) < BATCH_SIZE:
             continue
@@ -97,11 +121,11 @@ def main():
         for _ in range(100): 
             batch = random.sample(replay_buffer, BATCH_SIZE)
             
-            # Unzip and pad the batch "just-in-time"
-            state_data_batch, policy_batch, value_batch = zip(*batch)
+            state_batch_tuple, policy_batch, value_batch = zip(*batch)
             
-            state_tensor_list = [utils.board_to_tensor(s[0], s[1]) for s in state_data_batch]
-            state_tensors = torch.cat(state_tensor_list, dim=0)
+            # --- FIXED ---
+            # state_batch_tuple is already a tuple of tensors. Just cat them.
+            state_tensors = torch.cat(state_batch_tuple, dim=0) 
             
             true_policies = torch.tensor(np.array(policy_batch), dtype=torch.float32)
             true_values = torch.tensor(np.array(value_batch), dtype=torch.float32).unsqueeze(1)
