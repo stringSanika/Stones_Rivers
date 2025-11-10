@@ -17,7 +17,7 @@ from utils import Utils
 
 # --- Hyperparameters ---
 NUM_EPOCHS = 600
-GAMES_PER_EPOCH = 1
+GAMES_PER_EPOCH = 30
 BATCH_SIZE = 32
 REPLAY_BUFFER_SIZE = 50000
 LEARNING_RATE = 0.001
