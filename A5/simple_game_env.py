@@ -331,16 +331,20 @@ class Game:
             if piece.side == "stone":
                 piece.side = "river"
                 piece.orientation = move.get("orientation")
+                event_reward = -0.001
             else:
                 piece.side = "stone"
                 piece.orientation = None
+                event_reward = -0.001
                 
         elif action == "rotate":
             piece = new_board[fy][fx]
             if piece.orientation == "horizontal":
                 piece.orientation = "vertical"
+                event_reward = -0.001
             else:
                 piece.orientation = "horizontal"
+                event_reward = -0.001
         
         next_player = "square" if player == "circle" else "circle"
         
