@@ -69,6 +69,7 @@ public:
         std::vector<Move> winning_moves = find_winning_moves(internal_board, my_player);
         if (!winning_moves.empty()) {
             move_count++;
+            update_move_history(winning_moves[0], internal_board);
             return winning_moves[0];
         }
 
@@ -78,6 +79,7 @@ public:
             std::vector<Move> blocking_moves = find_blocking_moves(internal_board, opponent_winning_moves);
             if (!blocking_moves.empty()) {
                 move_count++;
+                update_move_history(blocking_moves[0], internal_board);
                 return blocking_moves[0];
             }
         }
@@ -87,6 +89,7 @@ public:
             Move opening_move = find_strong_opening_move(internal_board);
             if (!opening_move.action.empty()) {
                 move_count++;
+                update_move_history(opening_move, internal_board);
                 return opening_move;
             }
         }
@@ -97,12 +100,15 @@ public:
         auto legal_moves = generate_all_valid_moves(internal_board, my_player);
         if (legal_moves.empty()) {
             move_count++;
-            return {"move", {}, {}, {}, {}};
+            Move no_move = {"move", {}, {}, {}, {}};
+            update_move_history(no_move, internal_board);
+            return no_move;
         }
         
         Move best_move = find_best_move(internal_board, legal_moves, depth);
         
         move_count++;
+        update_move_history(best_move, internal_board);
         return best_move;
     }
 
@@ -114,6 +120,16 @@ private:
     std::vector<int> score_cols;
     int my_score_row;
     int opp_score_row;
+    
+    // Enhanced oscillation prevention with state tracking
+    std::vector<Move> recent_moves;
+    std::vector<uint64_t> recent_board_states; // Hash of board states
+    std::vector<std::vector<int>> recent_pushed_pieces;
+    std::vector<std::vector<int>> recent_moved_pieces; // Track pieces that were moved
+    const int MAX_HISTORY = 8;
+    const int MAX_PUSH_HISTORY = 6;
+    const int MAX_STATE_HISTORY = 10;
+    const int MAX_MOVE_HISTORY = 8;
 
     // Enhanced heuristic weights
     const double W_STONE_IN_SA = 1000.0;
@@ -124,6 +140,310 @@ private:
     const double W_CENTER_CONTROL = 0.3;
     const double W_DEVELOPMENT = 0.2;
     const double W_WIN = 100000.0;
+
+    // Enhanced oscillation detection that considers all move types and board states
+    bool would_cause_oscillation(const Move& move, const InternalBoard& board) {
+        if (recent_moves.size() < 2) return false;
+        
+        // 1. Check for direct move-move oscillation (A->B, B->A)
+        if (move.action == "move") {
+            const Move& last_move = recent_moves.back();
+            if (last_move.action == "move" &&
+                move.from_pos == last_move.to_pos && 
+                move.to_pos == last_move.from_pos) {
+                return true;
+            }
+            
+            // Check for 3-move cycles in move history
+            if (recent_moves.size() >= 3) {
+                const Move& prev1 = recent_moves[recent_moves.size()-1];
+                const Move& prev2 = recent_moves[recent_moves.size()-2];
+                
+                if (prev1.action == "move" && prev2.action == "move" &&
+                    move.from_pos == prev2.to_pos && move.to_pos == prev2.from_pos &&
+                    prev1.from_pos == move.to_pos && prev1.to_pos == move.from_pos) {
+                    return true;
+                }
+            }
+        }
+        
+        // 2. Enhanced push oscillation detection
+        if (move.action == "push") {
+            int pushed_x = move.pushed_to[0];
+            int pushed_y = move.pushed_to[1];
+            
+            // Check if we're pushing back a piece that was just pushed by us
+            for (int i = std::max(0, (int)recent_moves.size() - 4); i < recent_moves.size(); ++i) {
+                const auto& prev_move = recent_moves[i];
+                if (prev_move.action == "push" && 
+                    prev_move.pushed_to[0] == pushed_x && 
+                    prev_move.pushed_to[1] == pushed_y &&
+                    prev_move.from_pos == move.pushed_to) { // We pushed it to where it came from
+                    return true;
+                }
+            }
+            
+            // Check if this piece was recently pushed multiple times (avoid ping-pong)
+            int push_count = 0;
+            for (const auto& pushed_piece : recent_pushed_pieces) {
+                if (pushed_piece[0] == pushed_x && pushed_piece[1] == pushed_y) {
+                    push_count++;
+                    if (push_count >= 2) return true;
+                }
+            }
+            
+            // Check for push-move-push cycles
+            if (recent_moves.size() >= 3) {
+                const Move& last_move = recent_moves.back();
+                const Move& second_last = recent_moves[recent_moves.size()-2];
+                
+                if (last_move.action == "move" && second_last.action == "push" &&
+                    move.action == "push" && second_last.pushed_to == move.from_pos) {
+                    // Pattern: push A to B, move from C to A, push from A back to B
+                    return true;
+                }
+            }
+        }
+        
+        // 3. Flip/rotate oscillation detection
+        if (move.action == "flip" || move.action == "rotate") {
+            // Check if we're flipping/rotating the same piece repeatedly
+            int flip_count = 0;
+            for (int i = std::max(0, (int)recent_moves.size() - 4); i < recent_moves.size(); ++i) {
+                const auto& prev_move = recent_moves[i];
+                if ((prev_move.action == "flip" || prev_move.action == "rotate") &&
+                    prev_move.from_pos == move.from_pos) {
+                    flip_count++;
+                    if (flip_count >= 2) return true; // Don't flip same piece more than twice in recent moves
+                }
+            }
+            
+            // Check for flip-flip cycles on same piece
+            if (recent_moves.size() >= 2) {
+                const Move& last_move = recent_moves.back();
+                if ((last_move.action == "flip" || last_move.action == "rotate") &&
+                    last_move.from_pos == move.from_pos &&
+                    move.action == "flip") {
+                    return true; // Flipping same piece consecutively
+                }
+            }
+        }
+        
+        // 4. Board state oscillation (prevent returning to recent board states)
+        if (recent_board_states.size() >= 3) {
+            // Simulate the move and check if it creates a board state we've seen recently
+            InternalBoard temp_board = board;
+            apply_move_inplace(temp_board, move);
+            uint64_t new_state_hash = compute_board_state_hash(temp_board);
+            
+            for (const auto& old_hash : recent_board_states) {
+                if (new_state_hash == old_hash) {
+                    return true; // This move recreates a recent board state
+                }
+            }
+        }
+        
+        // 5. Pattern-based oscillation detection
+        if (detects_oscillation_pattern(move)) {
+            return true;
+        }
+        
+        // 6. Check if we're moving the same piece too frequently
+        if (is_piece_overused(move.from_pos)) {
+            return true;
+        }
+        
+        return false;
+    }
+    
+    // Compute a simple hash of the board state for oscillation detection
+    uint64_t compute_board_state_hash(const InternalBoard& board) {
+        uint64_t hash = 0;
+        const uint64_t prime = 2654435761U;
+        
+        for (int y = 0; y < rows; ++y) {
+            for (int x = 0; x < cols; ++x) {
+                const auto& piece = board[y][x];
+                hash = hash * prime + (static_cast<uint64_t>(piece.owner) << 16);
+                hash = hash * prime + (static_cast<uint64_t>(piece.side) << 8);
+                hash = hash * prime + static_cast<uint64_t>(piece.orientation);
+            }
+        }
+        return hash;
+    }
+    
+    // Enhanced pattern detection for various oscillation types
+    bool detects_oscillation_pattern(const Move& move) {
+        if (recent_moves.size() < 4) return false;
+        
+        // Check for circular patterns in the last 4 moves
+        int n = recent_moves.size();
+        std::vector<Move> last_four;
+        for (int i = std::max(0, n-4); i < n; ++i) {
+            last_four.push_back(recent_moves[i]);
+        }
+        
+        // Pattern: A->B, C->D, B->A, D->C type oscillations
+        if (last_four.size() == 4) {
+            const Move& m1 = last_four[0];
+            const Move& m2 = last_four[1]; 
+            const Move& m3 = last_four[2];
+            const Move& m4 = last_four[3];
+            
+            // Cross oscillation pattern
+            if (m1.action == "move" && m2.action == "move" && 
+                m3.action == "move" && m4.action == "move") {
+                if (m1.to_pos == m4.from_pos && m4.to_pos == m1.from_pos &&
+                    m2.to_pos == m3.from_pos && m3.to_pos == m2.from_pos) {
+                    return true;
+                }
+            }
+        }
+        
+        return false;
+    }
+    
+    // Check if a piece is being used too frequently
+    bool is_piece_overused(const std::vector<int>& piece_pos) {
+        int use_count = 0;
+        for (const auto& moved_piece : recent_moved_pieces) {
+            if (moved_piece[0] == piece_pos[0] && moved_piece[1] == piece_pos[1]) {
+                use_count++;
+                if (use_count >= 3) return true; // Used same piece 3+ times recently
+            }
+        }
+        return false;
+    }
+    
+    void update_move_history(const Move& move, const InternalBoard& board) {
+        // Update move history
+        recent_moves.push_back(move);
+        if (recent_moves.size() > MAX_HISTORY) {
+            recent_moves.erase(recent_moves.begin());
+        }
+        
+        // Update pushed pieces history
+        if (move.action == "push") {
+            std::vector<int> pushed_piece = {move.pushed_to[0], move.pushed_to[1]};
+            recent_pushed_pieces.push_back(pushed_piece);
+            if (recent_pushed_pieces.size() > MAX_PUSH_HISTORY) {
+                recent_pushed_pieces.erase(recent_pushed_pieces.begin());
+            }
+        }
+        
+        // Update moved pieces history
+        if (move.action == "move" || move.action == "push") {
+            std::vector<int> moved_piece = {move.from_pos[0], move.from_pos[1]};
+            recent_moved_pieces.push_back(moved_piece);
+            if (recent_moved_pieces.size() > MAX_MOVE_HISTORY) {
+                recent_moved_pieces.erase(recent_moved_pieces.begin());
+            }
+        }
+        
+        // Update board state history (only for meaningful moves)
+        if (move.action != "flip" && move.action != "rotate") {
+            uint64_t current_hash = compute_board_state_hash(board);
+            recent_board_states.push_back(current_hash);
+            if (recent_board_states.size() > MAX_STATE_HISTORY) {
+                recent_board_states.erase(recent_board_states.begin());
+            }
+        }
+    }
+
+    // Enhanced move selection with fallback options
+    Move find_best_move(InternalBoard& board, const std::vector<Move>& moves_to_check, int depth) {
+        if (moves_to_check.empty()) return Move();
+        
+        std::vector<Move> best_moves;
+        std::vector<Move> safe_moves; // Moves that don't cause oscillation
+        double best_score = std::numeric_limits<double>::lowest();
+
+        // Move ordering for better alpha-beta performance
+        std::vector<Move> sorted_moves = moves_to_check;
+        std::sort(sorted_moves.begin(), sorted_moves.end(), [&](const Move& a, const Move& b) {
+            return score_move_heuristic(a) > score_move_heuristic(b);
+        });
+
+        // First pass: collect safe moves and find best score among them
+        for (const auto& move : sorted_moves) {
+            if (!would_cause_oscillation(move, board)) {
+                safe_moves.push_back(move);
+                
+                UndoMove undo = apply_move_inplace(board, move);
+                double score = alpha_beta_search(board, depth - 1, std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max(), false);
+                unmake_move_inplace(board, undo);
+                
+                if (score > best_score) {
+                    best_score = score;
+                    best_moves.clear();
+                    best_moves.push_back(move);
+                } else if (score == best_score) {
+                    best_moves.push_back(move);
+                }
+            }
+        }
+
+        // If we have safe moves, use the best one
+        if (!best_moves.empty()) {
+            // Add some randomness to break ties and prevent predictable patterns
+            std::random_device rd;
+            std::mt19937 gen(rd());
+            std::uniform_int_distribution<> dis(0, best_moves.size() - 1);
+            return best_moves[dis(gen)];
+        }
+        
+        // If no safe moves, use fallback strategies
+        if (!safe_moves.empty()) {
+            // Use the highest heuristic scored safe move
+            return *std::max_element(safe_moves.begin(), safe_moves.end(), 
+                [&](const Move& a, const Move& b) {
+                    return score_move_heuristic(a) < score_move_heuristic(b);
+                });
+        }
+        
+        // If all moves cause oscillation, use diversification strategy
+        return select_diversified_move(sorted_moves, board);
+    }
+
+    // Select a move that breaks oscillation patterns
+    Move select_diversified_move(const std::vector<Move>& moves, const InternalBoard& board) {
+        // Prefer moves that change the game state significantly
+        std::vector<Move> candidates;
+        
+        for (const auto& move : moves) {
+            // Prefer moves that don't involve recently touched pieces
+            bool involves_recent_piece = false;
+            for (const auto& recent_move : recent_moves) {
+                if (recent_move.from_pos == move.from_pos || 
+                    recent_move.to_pos == move.from_pos ||
+                    (!move.pushed_to.empty() && recent_move.pushed_to == move.pushed_to)) {
+                    involves_recent_piece = true;
+                    break;
+                }
+            }
+            
+            if (!involves_recent_piece) {
+                candidates.push_back(move);
+            }
+        }
+        
+        if (!candidates.empty()) {
+            return candidates[0]; // Use first candidate that breaks the pattern
+        }
+        
+        // Last resort: use a non-push move if possible
+        for (const auto& move : moves) {
+            if (move.action != "push") {
+                return move;
+            }
+        }
+        
+        // Absolute last resort: use random move
+        std::random_device rd;
+        std::mt19937 gen(rd());
+        std::uniform_int_distribution<> dis(0, moves.size() - 1);
+        return moves[dis(gen)];
+    }
 
     // Time management
     int calculate_adaptive_depth(float current_time, int move_count) {
@@ -137,7 +457,17 @@ private:
             time_per_move = 1.0f;
         }
         
-        float base_time = (my_player == CIRCLE) ? 120.0f : 180.0f;
+        float base_time;
+        if (this->rows == 13) {
+            base_time = 120.0f;
+        } else if (this->rows == 15) {
+            base_time = 180.0f;
+        } else if (this->rows == 17) {
+            base_time = 240.0f;
+        } else {
+            base_time = 180.0f;
+        }
+        
         float time_remaining_ratio = current_time / base_time;
         
         if (time_remaining_ratio > 0.8f) return 4;
@@ -183,7 +513,9 @@ private:
             {cols/2, rows/2-1}, {cols/2, rows/2+1}
         };
         
-        for (auto [x, y] : strong_openings) {
+        for (auto pos : strong_openings) {
+            int x = pos.first;
+            int y = pos.second;
             if (in_bounds(x, y) && board[y][x].is_empty()) {
                 auto moves = generate_all_valid_moves(board, my_player);
                 for (const auto& move : moves) {
@@ -254,7 +586,9 @@ private:
         
         // Check river movement to SA
         std::vector<std::pair<int, int>> dirs = {{1,0}, {-1,0}, {0,1}, {0,-1}};
-        for (auto [dx, dy] : dirs) {
+        for (auto dir : dirs) {
+            int dx = dir.first;
+            int dy = dir.second;
             int nx = x + dx, ny = y + dy;
             if (!in_bounds(nx, ny)) continue;
             
@@ -417,35 +751,6 @@ private:
     }
 
     // Core search logic
-    Move find_best_move(InternalBoard& board, const std::vector<Move>& moves_to_check, int depth) {
-        if (moves_to_check.empty()) return Move();
-        
-        Move best_move;
-        double best_score = std::numeric_limits<double>::lowest();
-
-        // Move ordering for better alpha-beta performance
-        std::vector<Move> sorted_moves = moves_to_check;
-        std::sort(sorted_moves.begin(), sorted_moves.end(), [&](const Move& a, const Move& b) {
-            return score_move_heuristic(a) > score_move_heuristic(b);
-        });
-
-        for (const auto& move : sorted_moves) {
-            UndoMove undo = apply_move_inplace(board, move);
-            double score = alpha_beta_search(board, depth - 1, std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max(), false);
-            unmake_move_inplace(board, undo);
-            
-            if (score > best_score) {
-                best_score = score;
-                best_move = move;
-            }
-        }
-
-        if (best_move.action.empty()) {
-            return sorted_moves[0];
-        }
-        return best_move;
-    }
-
     double alpha_beta_search(InternalBoard& board, int depth, double alpha, double beta, bool maximizing_player) {
         std::string winner = check_win(board);
         if (winner != "None") {
@@ -525,7 +830,9 @@ private:
         
         // Normal moves and pushes
         std::vector<std::pair<int, int>> dirs = {{1,0}, {-1,0}, {0, 1}, {0, -1}};
-        for (auto [dx, dy] : dirs) {
+        for (auto dir : dirs) {
+            int dx = dir.first;
+            int dy = dir.second;
             int tx = sx + dx, ty = sy + dy;
             if (!in_bounds(tx, ty) || is_opponent_score_cell(tx, ty, player)) continue;
                 
@@ -628,8 +935,10 @@ private:
         std::vector<std::pair<int, int>> queue = {{rx, ry}};
 
         while (!queue.empty()) {
-            auto [x, y] = queue.back();
+            auto pos = queue.back();
             queue.pop_back();
+            int x = pos.first;
+            int y = pos.second;
 
             if (!in_bounds(x, y)) continue;
             if (visited.count({x, y})) continue;
@@ -652,7 +961,9 @@ private:
                                                          : std::vector<std::pair<int,int>>{{0,1},{0,-1}};
             }
 
-            for (auto [dx,dy] : dirs) {
+            for (auto dir : dirs) {
+                int dx = dir.first;
+                int dy = dir.second;
                 int nx = x + dx;
                 int ny = y + dy;
                 while (in_bounds(nx, ny)) {
