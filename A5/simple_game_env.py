@@ -1,8 +1,9 @@
 # In simple_game_env.py
 import copy
 import random
+from math import inf
 
-# --- Piece Class (remains the same) ---
+# --- Piece Class ---
 class Piece:
     def __init__(self, owner: str, side: str = "stone", orientation: str = None):
         self.owner = owner
@@ -11,8 +12,7 @@ class Piece:
     def to_dict(self):
         return {"owner": self.owner, "side": self.side, "orientation": self.orientation}
 
-# --- All Helper Functions (river_flow, compute_valid_moves, etc.) ---
-# --- (remain exactly the same as you provided) ---
+# --- Helper Functions ---
 def in_bounds(r, c, rows, cols):
     return 0 <= r < rows and 0 <= c < cols
 
@@ -21,7 +21,7 @@ def top_score_row():
 
 def bottom_score_row(rows):
     return rows - 3
-# ... (all other helper functions like river_flow, compute_valid_moves_for_piece, etc.) ...
+
 def is_opponent_score_cell(c, r, player, score_cols, rows):
     if player == "circle":
         return r == bottom_score_row(rows) and c in score_cols
@@ -100,9 +100,9 @@ def compute_valid_moves_for_piece(board, sx, sy, player, rows, cols, score_cols)
         
     piece_side = piece.side
     opponent_side = "square" if player == "circle" else "circle"
-    dirs = [(0, 1), (0, -1), (1, 0), (-1, 0)] # dy, dx
+    dirs = [(0, -1), (0, 1), (1, 0), (-1, 0)] # Up, Down, Right, Left (dx, dy)
 
-    for dy, dx in dirs:
+    for dx, dy in dirs:
         tx, ty = sx + dx, sy + dy
         if not in_bounds(ty, tx, rows, cols):
             continue
@@ -111,21 +111,17 @@ def compute_valid_moves_for_piece(board, sx, sy, player, rows, cols, score_cols)
             
         target = board[ty][tx]
         
-        # Case 1: Move to empty cell
         if target is None:
             moves.append({"action": "move", "from": [sx, sy], "to": [tx, ty]})
         
-        # Case 2: Move onto a river
         elif target.side == "river":
             flow = river_flow(board, tx, ty, sx, sy, player, score_cols, rows, cols)
             for dest_x, dest_y in flow:
                 if not is_opponent_score_cell(dest_x, dest_y, player, score_cols, rows):
                     moves.append({"action": "move", "from": [sx, sy], "to": [dest_x, dest_y]})
         
-        # Case 3: Push a stone
         elif target.side == "stone":
             if piece_side == "stone":
-                # stone pushing stone
                 px, py = tx + dx, ty + dy
                 if (in_bounds(py, px, rows, cols) and board[py][px] is None and
                     not is_opponent_score_cell(px, py, player, score_cols, rows)):
@@ -136,7 +132,6 @@ def compute_valid_moves_for_piece(board, sx, sy, player, rows, cols, score_cols)
                         moves.append({"action": "push", "from": [sx, sy], "to": [tx, ty], "pushed_to": [px, py]})
             
             elif piece_side == "river":
-                # river pushing stone
                 is_pushing_opponent = (target.owner == opponent_side)
                 flow = river_flow(board, tx, ty, sx, sy, player, score_cols, rows, cols,
                                   river_push=True, avoid_own_score_cells=is_pushing_opponent)
@@ -150,15 +145,12 @@ def compute_valid_moves_for_piece(board, sx, sy, player, rows, cols, score_cols)
                         if not is_invalid:
                             moves.append({"action": "push", "from": [sx, sy], "to": [tx, ty], "pushed_to": [dest_x, dest_y]})
 
-    # Case 4: Flips and Rotates
     if piece_side == "stone":
         for orientation in ["horizontal", "vertical"]:
-            # Check for safety (don't flow into opp score)
-            # Create a shallow copy for safety check
             temp_piece = Piece(player, "river", orientation)
             board[sy][sx] = temp_piece
             flow = river_flow(board, sx, sy, sx, sy, player, score_cols, rows, cols)
-            board[sy][sx] = piece # Revert
+            board[sy][sx] = piece 
             
             is_safe = True
             for dest_x, dest_y in flow:
@@ -168,17 +160,14 @@ def compute_valid_moves_for_piece(board, sx, sy, player, rows, cols, score_cols)
             if is_safe:
                 moves.append({"action": "flip", "from": [sx, sy], "orientation": orientation})
     
-    else: # river
-        # Flip to stone
+    else: 
         moves.append({"action": "flip", "from": [sx, sy]})
         
-        # Rotate
         new_orientation = "vertical" if piece.orientation == "horizontal" else "horizontal"
-        
         temp_piece = Piece(player, "river", new_orientation)
         board[sy][sx] = temp_piece
         flow = river_flow(board, sx, sy, sx, sy, player, score_cols, rows, cols)
-        board[sy][sx] = piece # Revert
+        board[sy][sx] = piece
         
         is_safe = True
         for dest_x, dest_y in flow:
@@ -190,9 +179,7 @@ def compute_valid_moves_for_piece(board, sx, sy, player, rows, cols, score_cols)
             
     return moves
 
-# --- ADD THIS HELPER FUNCTION ---
-def calculate_total_distance(board, player, rows, cols, score_cols):
-    """Calculates the sum of Manhattan distances for all of a player's stones."""
+def _calculate_total_distance(board, player, rows, cols, score_cols):
     if player == "circle":
         score_row = top_score_row()
     else:
@@ -209,11 +196,9 @@ def calculate_total_distance(board, player, rows, cols, score_cols):
                 total_distance += min_dist
                 stone_count += 1
     
-    # Return average distance (or a large number if no stones)
     return total_distance / (stone_count + 1e-6) if stone_count > 0 else 1000.0
 
-def check_win(board, rows, cols, score_cols, win_count): # <-- Added win_count
-    """Checks for a win condition."""
+def check_win(board, rows, cols, score_cols, win_count):
     circle_count = 0
     square_count = 0
     top = top_score_row()
@@ -233,11 +218,6 @@ def check_win(board, rows, cols, score_cols, win_count): # <-- Added win_count
     return None
 
 class Game:
-    """
-    A simplified, headless game environment for training.
-    NOW PARAMETERIZED FOR BOARD SIZE.
-    """
-    
     def __init__(self, board_size_name: str = "small"):
         if board_size_name == "small":
             self.rows = 13
@@ -265,9 +245,7 @@ class Game:
         return list(range(start, start + w))
 
     def get_initial_state(self):
-        """Returns a new board state based on self.rows/cols."""
         board = [[None for _ in range(self.cols)] for _ in range(self.rows)]
-        
         width = min(6, max(2, self.cols - 6))
         start_cols = list(range((self.cols - width)//2, (self.cols - width)//2 + width))
         top_rows = [3,4]
@@ -279,11 +257,9 @@ class Game:
         for r in bot_rows:
             for c in start_cols:
                 board[r][c] = Piece("circle", "stone")
-        
-        return board, "circle" # (board, current_player)
+        return board, "circle" 
 
     def get_legal_moves(self, state):
-        """Returns a list of all legal moves (in dict format)."""
         board, player = state
         all_moves = []
         for r in range(self.rows):
@@ -295,74 +271,110 @@ class Game:
                     )
         return all_moves
 
-    # --- REPLACE your 'apply_move' function with this ---
     def apply_move(self, state, move):
-        """
-        Returns the new state after making a move.
-        NOW ALSO RETURNS A SMALL, SHAPED REWARD.
-        """
         board, player = state
         
-        # --- 1. Calculate distance BEFORE the move ---
-        avg_dist_before = calculate_total_distance(board, player, self.rows, self.cols, self.score_cols)
+        avg_dist_before = _calculate_total_distance(board, player, self.rows, self.cols, self.score_cols)
         
-        # --- 2. Apply the move (your existing logic) ---
         new_board = copy.deepcopy(board)
         action = move.get("action")
         fr = move.get("from")
         fx, fy = fr[0], fr[1]
         
+        distance_reward = 0.0
+        event_reward = 0.0
+        
+        is_scoring_stone = lambda p: p and p.owner == player and p.side == "stone"
+
         if action == "move":
             to = move.get("to")
             tx, ty = to[0], to[1]
+            
+            piece = new_board[fy][fx]
+            if is_scoring_stone(piece):
+                if is_own_score_cell(tx, ty, player, self.score_cols, self.rows) and \
+                   not is_own_score_cell(fx, fy, player, self.score_cols, self.rows):
+                    event_reward = 0.5 
+                elif not is_own_score_cell(tx, ty, player, self.score_cols, self.rows) and \
+                     is_own_score_cell(fx, fy, player, self.score_cols, self.rows):
+                    event_reward = -0.5 
+            
             new_board[ty][tx] = new_board[fy][fx]
             new_board[fy][fx] = None
+            
         elif action == "push":
-            to = move.GET("to")
+            to = move.get("to")
             tx, ty = to[0], to[1]
             pushed = move.get("pushed_to")
             px, py = pushed[0], pushed[1]
+            
+            pushed_piece_before = new_board[ty][tx]
+            if is_scoring_stone(pushed_piece_before) and \
+               is_own_score_cell(px, py, player, self.score_cols, self.rows) and \
+               not is_own_score_cell(tx, ty, player, self.score_cols, self.rows):
+                event_reward = 0.5
             
             new_board[py][px] = new_board[ty][tx]
             new_board[ty][tx] = new_board[fy][fx]
             new_board[fy][fx] = None
             
             mover = new_board[ty][tx]
-            if mover.side == "river":
+            if mover and mover.side == "river": 
                 mover.side = "stone"
                 mover.orientation = None
+        
         elif action == "flip":
             piece = new_board[fy][fx]
+            if piece.side == "river" and is_own_score_cell(fx, fy, player, self.score_cols, self.rows):
+                event_reward = 0.5 
+                
             if piece.side == "stone":
                 piece.side = "river"
                 piece.orientation = move.get("orientation")
+                event_reward = -0.001
             else:
                 piece.side = "stone"
                 piece.orientation = None
+                event_reward = -0.001
+                
         elif action == "rotate":
             piece = new_board[fy][fx]
-            piece.orientation = "horizontal" if piece.orientation == "vertical" else "horizontal"
+            if piece.orientation == "horizontal":
+                piece.orientation = "vertical"
+                event_reward = -0.001
+            else:
+                piece.orientation = "horizontal"
+                event_reward = -0.001
         
         next_player = "square" if player == "circle" else "circle"
         
-        # --- 3. Calculate distance AFTER the move ---
-        avg_dist_after = calculate_total_distance(new_board, player, self.rows, self.cols, self.score_cols)
+        avg_dist_after = _calculate_total_distance(new_board, player, self.rows, self.cols, self.score_cols)
         
-        # --- 4. Calculate the reward ---
-        # A positive reward means we got closer to the goal.
-        reward = 5*(avg_dist_before - avg_dist_after)
+        distance_reward = avg_dist_before - avg_dist_after
+        total_immediate_reward = distance_reward + event_reward
         
-        # --- 5. Return (new_state, reward) ---
-        return (new_board, next_player), reward
+        return (new_board, next_player), total_immediate_reward
 
     def is_terminal(self, state, move_count):
-        """Checks if the game is over (win or 500-move draw)."""
+        """Checks if the game is over (win, 500-move draw, or stalemate)."""
         board, player = state
+        
+        # 1. Check for win
+        winner = check_win(board, self.rows, self.cols, self.score_cols, self.win_count)
+        if winner is not None:
+            return True
+            
+        # 2. Check for move count
         if move_count >= 500:
             return True
         
-        winner = check_win(board, self.rows, self.cols, self.score_cols, self.win_count)
-        return winner is not None
+        # --- START FIX ---
+        # 3. NEW: Check for stalemate (no legal moves)
+        if not self.get_legal_moves(state):
+            return True
+        # --- END FIX ---
+            
+        return False
 
     def get_result(self, state, move_count):
         """Gets the game result from the perspective of the *previous* player."""
@@ -373,6 +385,13 @@ class Game:
         if winner is None: # Check for draw
             if move_count >= 500:
                 return 0.0
+            
+            # --- START FIX ---
+            # NEW: Check for stalemate
+            if not self.get_legal_moves(state):
+                return 0.0 # Stalemate is a draw
+            # --- END FIX ---
+            
             else:
                 return None # Game not over
         

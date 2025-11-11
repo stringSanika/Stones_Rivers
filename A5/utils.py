@@ -1,10 +1,11 @@
 # In utils.py
 import torch
 import numpy as np
-from simple_game_env import Piece # Need this for type hint
+
+# We can't import simple_game_env here as it creates a circular dependency
+# We'll just assume the 'Piece' object has the attributes we need
 
 # --- Constants ---
-# (No more global constants for size)
 NUM_CHANNELS = 5
 
 class Utils:
@@ -22,13 +23,11 @@ class Utils:
         print(f"Initialized Utils for {rows}x{cols} with {self.TOTAL_POSSIBLE_MOVES} moves.")
 
     def _create_move_mappings(self):
-        """
-        Creates a fixed mapping based on the INSTANCE'S rows/cols.
-        """
+        """Creates a fixed mapping based on the INSTANCE'S rows/cols."""
         # 1. Move/Push "Intents"
         dirs = [(-1, 0), (0, 1), (1, 0), (0, -1)] # Up, Right, Down, Left
-        for r in range(self.ROWS): # Use self.ROWS
-            for c in range(self.COLS): # Use self.COLS
+        for r in range(self.ROWS): 
+            for c in range(self.COLS): 
                 for dr, dc in dirs:
                     action_tuple = ("move", r, c, dr, dc)
                     self.move_to_idx[action_tuple] = len(self.idx_to_move)
@@ -61,6 +60,8 @@ class Utils:
 
     def move_dict_to_tuple(self, move_dict):
         """Converts a move dict to its canonical action tuple."""
+        if not move_dict: return None
+        
         action = move_dict["action"]
         from_c, from_r = move_dict["from"]
 
@@ -77,7 +78,9 @@ class Utils:
                 if abs(dr) > abs(dc): dc = 0
                 else: dr = 0
             
-            return ("move", from_r, from_c, dr, dc)
+            key = ("move", from_r, from_c, dr, dc)
+            return key if key in self.move_to_idx else None
+        
         elif action == "flip":
             orientation = move_dict.get("orientation")
             if orientation == "horizontal":
@@ -86,8 +89,10 @@ class Utils:
                 return ("flip_to_vert", from_r, from_c)
             else:
                 return ("flip_to_stone", from_r, from_c)
+        
         elif action == "rotate":
             return ("rotate", from_r, from_c)
+        
         return None
 
     def tuple_to_move_dict(self, action_tuple):
@@ -108,14 +113,10 @@ class Utils:
         return {}
 
     def board_to_tensor(self, board, player):
-        """
-        Converts a list-of-lists board state into a tensor.
-        This tensor is *not* padded; it's the exact size of the board.
-        """
+        """Converts a list-of-lists board state into a tensor."""
         player_val = 1.0 if player == "circle" else -1.0
         opponent = "square" if player == "circle" else "circle"
         
-        # Use the dynamic self.ROWS and self.COLS
         my_stones = np.zeros((self.ROWS, self.COLS), dtype=np.float32)
         my_rivers = np.zeros((self.ROWS, self.COLS), dtype=np.float32)
         opp_stones = np.zeros((self.ROWS, self.COLS), dtype=np.float32)

@@ -3,11 +3,8 @@ import numpy as np
 import math
 import copy
 import torch
-# --- REMOVED THIS IMPORT ---
-# from model import TOTAL_POSSIBLE_MOVES 
 
 class Node:
-    # ... (Node class is unchanged) ...
     def __init__(self, parent, prior_p, player):
         self.parent = parent
         self.children = {}  # {move_index: Node}
@@ -17,7 +14,6 @@ class Node:
         self.prior_probability = prior_p
 
     def select_child(self, c_puct=1.0):
-        # ... (unchanged) ...
         best_score = -float('inf')
         best_move_idx = -1
         
@@ -35,35 +31,30 @@ class Node:
         return best_move_idx, self.children[best_move_idx]
 
     def expand(self, move_policy_from_network, legal_moves_mask, next_player):
-        # ... (unchanged) ...
         for move_idx, prob in enumerate(move_policy_from_network):
-            if legal_moves_mask[move_idx] == 1.0: # If this move is legal
-                self.children[move_idx] = Node(self, prob, next_player)
+            if legal_moves_mask[move_idx] == 1.0: 
+                if move_idx not in self.children:
+                    self.children[move_idx] = Node(self, prob, next_player)
     
     def backpropagate(self, value):
-        # ... (unchanged) ...
         self.visit_count += 1
         self.total_value += value
         if self.parent:
             self.parent.backpropagate(-value)
 
 class MCTS:
-    """The main MCTS search class for training."""
     def __init__(self, network, game_env, utils):
         self.network = network
         self.game = game_env
         self.utils = utils
-        
-        # --- ADDED THIS LINE ---
-        # Get the action space size from the utils object
         self.TOTAL_POSSIBLE_MOVES = self.utils.TOTAL_POSSIBLE_MOVES
+        self.dirichlet_alpha = 0.3 # For exploration noise
+        self.exploration_fraction = 0.25
 
     def run_search(self, state, num_simulations=100):
-        """Runs the MCTS search and returns the best move and the training policy."""
         root_node = Node(None, 1.0, state[1])
         
         # 1. Initial Expansion (Evaluate the root state)
-        # ... (This logic is correct from your file) ...
         state_tensor = self.utils.board_to_tensor(state[0], state[1]) 
         
         legal_moves_list = self.game.get_legal_moves(state)
@@ -82,8 +73,17 @@ class MCTS:
             policy /= policy_sum
         else:
             policy = legal_moves_mask / (np.sum(legal_moves_mask) + 1e-6)
+
+        # --- Add Dirichlet Noise for exploration ---
+        noise = np.random.dirichlet([self.dirichlet_alpha] * int(np.sum(legal_moves_mask)))
+        noisy_policy = policy.copy()
+        noise_idx = 0
+        for i in range(len(noisy_policy)):
+            if noisy_policy[i] > 0:
+                noisy_policy[i] = (1 - self.exploration_fraction) * noisy_policy[i] + self.exploration_fraction * noise[noise_idx]
+                noise_idx += 1
         
-        root_node.expand(policy, legal_moves_mask, state[1])
+        root_node.expand(noisy_policy, legal_moves_mask, state[1])
         
         # 2. Run Simulations
         for _ in range(num_simulations):
@@ -92,16 +92,16 @@ class MCTS:
             
             # --- Select ---
             while node.children:
-                # --- FIXED index_to_move LOGIC ---
                 move_idx, node = node.select_child()
                 action_tuple = self.utils.index_to_action_tuple(move_idx)
                 move_dict = self.utils.tuple_to_move_dict(action_tuple)
-                # Unpack the (new_state, reward) tuple and discard the reward
                 sim_state, _ = self.game.apply_move(sim_state, move_dict)
             
             # --- Expand & Evaluate ---
-            # ... (This logic is correct from your file) ...
-            if not self.game.is_terminal(sim_state, 0): # move_count 0 is dummy
+            value = 0.0
+            terminal_result = self.game.get_result(sim_state, 0)
+            
+            if terminal_result is None: # Game is not over
                 sim_state_tensor = self.utils.board_to_tensor(sim_state[0], sim_state[1])
                 
                 sim_legal_moves_list = self.game.get_legal_moves(sim_state)
@@ -109,10 +109,10 @@ class MCTS:
                 sim_legal_moves_mask = self.utils.get_legal_moves_mask(sim_legal_action_tuples)
 
                 with torch.no_grad():
-                    log_policy, value = self.network(sim_state_tensor)
+                    log_policy, value_tensor = self.network(sim_state_tensor)
                 
+                value = value_tensor.cpu().numpy()[0][0]
                 policy = torch.exp(log_policy).cpu().numpy()[0]
-                value = value.cpu().numpy()[0][0]
                 
                 policy = policy * sim_legal_moves_mask
                 policy_sum = np.sum(policy)
@@ -123,24 +123,28 @@ class MCTS:
                 
                 node.expand(policy, sim_legal_moves_mask, sim_state[1])
             else:
-                value = self.game.get_result(sim_state, 0) # move_count 0 is dummy
-                if value is None: # Handle non-terminal state
-                    value = 0.0 
+                value = terminal_result
                 
             # --- Backpropagate ---
             node.backpropagate(value)
 
         # 3. Get Training Policy (based on visit counts)
-        # --- FIXED THIS LINE ---
         policy_out = np.zeros(self.TOTAL_POSSIBLE_MOVES)
         for move_idx, child in root_node.children.items():
             policy_out[move_idx] = child.visit_count
         policy_out /= np.sum(policy_out)
         
-        best_move_idx = np.argmax(policy_out)
+        # Use temperature for move selection (more exploration)
+        # For training, we can use temperature = 1
+        move_indices = list(root_node.children.keys())
+        visit_counts = np.array([root_node.children[i].visit_count for i in move_indices])
         
-        # ... (This logic is correct from your file) ...
-        best_action_tuple = self.utils.index_to_action_tuple(best_move_idx)
+        # Probabilities based on visit counts
+        probs = visit_counts / np.sum(visit_counts)
+        # Choose move stochastically for exploration
+        chosen_move_idx = np.random.choice(move_indices, p=probs)
+        
+        best_action_tuple = self.utils.index_to_action_tuple(chosen_move_idx)
         best_move_dict = self.utils.tuple_to_move_dict(best_action_tuple)
 
         return best_move_dict, policy_out
