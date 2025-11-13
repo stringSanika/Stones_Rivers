@@ -528,22 +528,44 @@ private:
         return Move();
     }
 
+    // --- START MODIFIED SECTION ---
+
     // Enhanced evaluation function
     double evaluate_board(const InternalBoard& board) {
         double score = 0.0;
         
-        // 1. Immediate scoring (highest priority)
         int my_stones_in_sa = count_stones_in_sa(board, my_player);
         int opp_stones_in_sa = count_stones_in_sa(board, opponent_player);
+        int win_threshold = score_cols.size();
+
+        // --- AGGRESSIVE STATE LOGIC ---
+        // Check if we have *exactly* one piece left to score, as requested.
+        bool one_piece_left_to_win = (my_stones_in_sa == win_threshold - 1);
+        // Also check if opponent is NOT a threat, as you suggested.
+        bool opp_is_not_a_threat = (opp_stones_in_sa < win_threshold - 2);
+        
+        // Combine into one "Go for the Kill" mode
+        // This is true only if we are 1 piece away AND the opponent is not about to win
+        bool go_for_the_kill = (one_piece_left_to_win && opp_is_not_a_threat);
+
+
+        // 1. Immediate scoring (highest priority)
         score += (my_stones_in_sa - opp_stones_in_sa) * W_STONE_IN_SA;
         
         // 2. Threat detection
         double my_threats = calculate_threat_score(board, my_player);
         double opp_threats = calculate_threat_score(board, opponent_player);
-        score += (my_threats - opp_threats);
+        
+        // If in "kill mode", make threats to score 10x more valuable
+        if (go_for_the_kill) {
+            score += (my_threats * 10.0 - opp_threats);
+        } else {
+            score += (my_threats - opp_threats);
+        }
         
         // 3. Positional evaluation
-        score += evaluate_positional_advantage(board);
+        // Pass the "kill mode" flag to the positional advantage function
+        score += evaluate_positional_advantage(board, go_for_the_kill);
         
         // 4. Center control
         score += calculate_center_control(board, my_player);
@@ -607,7 +629,8 @@ private:
         return false;
     }
 
-    double evaluate_positional_advantage(const InternalBoard& board) {
+    // This function signature is changed to accept the new flag
+    double evaluate_positional_advantage(const InternalBoard& board, bool go_for_the_kill) {
         double advantage = 0.0;
         
         for (int y = 0; y < rows; ++y) {
@@ -618,7 +641,13 @@ private:
                 if (piece.owner == my_player) {
                     // Distance to scoring area penalty
                     int min_dist = calculate_min_distance_to_sa(x, y, my_player);
-                    advantage -= min_dist * W_DISTANCE;
+                    
+                    // If in "kill mode", heavily penalize being far from the goal
+                    if (go_for_the_kill) {
+                        advantage -= min_dist * W_DISTANCE * 5.0; // 5x penalty
+                    } else {
+                        advantage -= min_dist * W_DISTANCE;
+                    }
                     
                     // River mobility bonus
                     if (piece.side == RIVER) {
@@ -629,7 +658,12 @@ private:
                     
                     // Blocking bonus
                     if (is_blocking_opponent_path(x, y)) {
-                        advantage += W_BLOCKING;
+                        // If in "kill mode", blocking is 90% less important
+                        if (go_for_the_kill) {
+                            advantage += W_BLOCKING * 0.1;
+                        } else {
+                            advantage += W_BLOCKING;
+                        }
                     }
                     
                 } else {
@@ -651,6 +685,8 @@ private:
         }
         return advantage;
     }
+
+    // --- END MODIFIED SECTION ---
 
     int calculate_min_distance_to_sa(int x, int y, Player player) {
         int sa_row = (player == my_player) ? my_score_row : opp_score_row;
