@@ -528,8 +528,6 @@ private:
         return Move();
     }
 
-    // --- START MODIFIED SECTION ---
-
     // Enhanced evaluation function
     double evaluate_board(const InternalBoard& board) {
         double score = 0.0;
@@ -539,15 +537,9 @@ private:
         int win_threshold = score_cols.size();
 
         // --- AGGRESSIVE STATE LOGIC ---
-        // Check if we have *exactly* one piece left to score, as requested.
         bool one_piece_left_to_win = (my_stones_in_sa == win_threshold - 1);
-        // Also check if opponent is NOT a threat, as you suggested.
         bool opp_is_not_a_threat = (opp_stones_in_sa < win_threshold - 2);
-        
-        // Combine into one "Go for the Kill" mode
-        // This is true only if we are 1 piece away AND the opponent is not about to win
         bool go_for_the_kill = (one_piece_left_to_win && opp_is_not_a_threat);
-
 
         // 1. Immediate scoring (highest priority)
         score += (my_stones_in_sa - opp_stones_in_sa) * W_STONE_IN_SA;
@@ -564,7 +556,6 @@ private:
         }
         
         // 3. Positional evaluation
-        // Pass the "kill mode" flag to the positional advantage function
         score += evaluate_positional_advantage(board, go_for_the_kill);
         
         // 4. Center control
@@ -629,7 +620,6 @@ private:
         return false;
     }
 
-    // This function signature is changed to accept the new flag
     double evaluate_positional_advantage(const InternalBoard& board, bool go_for_the_kill) {
         double advantage = 0.0;
         
@@ -685,8 +675,6 @@ private:
         }
         return advantage;
     }
-
-    // --- END MODIFIED SECTION ---
 
     int calculate_min_distance_to_sa(int x, int y, Player player) {
         int sa_row = (player == my_player) ? my_score_row : opp_score_row;
@@ -896,8 +884,14 @@ private:
                 else if (piece_side == RIVER) {
                     auto flow = river_flow(board, tx, ty, sx, sy, player, true);
                     for (auto &dest : flow) {
-                        bool invalid_push = (target_cell.owner == opponent_player && is_own_score_cell(dest.first, dest.second, player));
-                        if (!invalid_push) {
+                        // FIXED: Check 1 - Cannot push opponent's piece into our own SA
+                        bool invalid_push = (target_cell.owner == opponent_player && 
+                                           is_own_score_cell(dest.first, dest.second, player));
+                        
+                        // FIXED: Check 2 - Cannot push ANY piece into opponent's SA
+                        bool pushes_into_opp_sa = is_opponent_score_cell(dest.first, dest.second, player);
+                        
+                        if (!invalid_push && !pushes_into_opp_sa) {
                             moves.push_back({"push", {sx, sy}, {tx, ty}, {dest.first, dest.second}, ""});
                         }
                     }
