@@ -823,12 +823,18 @@ private:
                 if (piece_side == STONE) {
                     int px = tx + dx, py = ty + dy;
                     
+                    // FIXED: Removed incorrect score area check and added proper validation
                     if (in_bounds(px, py) && 
                         board[py][px].is_empty() && 
-                        !is_opponent_score_cell(px, py, player) &&
-                        !is_own_score_cell(px, py, target_cell.owner)) {
+                        !is_opponent_score_cell(px, py, player)) {
                         
-                        moves.push_back({"push", {sx, sy}, {tx, ty}, {px, py}, ""});
+                        // Additional check: Can't push opponent's piece into our SA
+                        bool invalid_push = (target_cell.owner == opponent_player && 
+                                            is_own_score_cell(px, py, player));
+                        
+                        if (!invalid_push) {
+                            moves.push_back({"push", {sx, sy}, {tx, ty}, {px, py}, ""});
+                        }
                     }
                 }
                 else if (piece_side == RIVER) {
@@ -873,13 +879,7 @@ private:
                         }
                     }
                     
-                    for (auto &dest : flow) {
-                        if (is_own_score_cell(dest.first, dest.second, opponent_player) && 
-                            board[dest.second][dest.first].is_empty()) {
-                            is_safe = false;
-                            break;
-                        }
-                    }
+                    // FIXED: Removed the buggy second loop that was checking wrong score area
                     
                     if (is_safe) {
                         moves.push_back({"flip", {sx, sy}, {sx, sy}, {}, orientation_str});
@@ -894,7 +894,7 @@ private:
             Orientation new_orientation = (piece.orientation == HORIZONTAL) ? VERTICAL : HORIZONTAL;
             temp_board[sy][sx].orientation = new_orientation;
             
-            auto flow = river_flow(temp_board, sx, sy, sx, sy, player, false);
+            auto flow = river_flow(temp_board, sx, sx, sx, sy, player, false);
             for (auto &dest : flow) {
                 if (is_opponent_score_cell(dest.first, dest.second, player)) {
                     is_safe = false;
